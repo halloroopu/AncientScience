@@ -1,0 +1,1864 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Concentric Field-Vector Engine 3D Simulation (legendofbharatbarsha.home.blog)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            void: '#03060f',
+            hud: 'rgba(9, 14, 28, 0.84)',
+            hudCard: 'rgba(15, 23, 44, 0.78)',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #03060f;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    #canvasMount {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    input[type='range'].engine-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 9999px;
+      background: rgba(30, 41, 59, 0.95);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type='range'].engine-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 9999px;
+      background: var(--thumb, #38bdf8);
+      border: 2px solid #03060f;
+      box-shadow: 0 0 10px var(--glow, rgba(56, 189, 248, 0.5));
+      transition: transform 0.14s ease;
+    }
+
+    input[type='range'].engine-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    input[type='range'].engine-slider::-moz-range-thumb {
+      width: 15px;
+      height: 15px;
+      border-radius: 9999px;
+      background: var(--thumb, #38bdf8);
+      border: 2px solid #03060f;
+      box-shadow: 0 0 10px var(--glow, rgba(56, 189, 248, 0.5));
+    }
+
+    .hud-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .hud-scroll::-webkit-scrollbar-track {
+      background: rgba(5, 8, 18, 0.4);
+    }
+    .hud-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.4);
+      border-radius: 9999px;
+    }
+
+    #spatialOverlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 6;
+      overflow: hidden;
+    }
+
+    .node-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      backdrop-filter: blur(4px);
+      transition: opacity 0.15s ease;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- Fullscreen 3D WebGL Mount -->
+  <div id="canvasMount" aria-label="3D Concentric Field-Vector Engine Simulation"></div>
+
+  <!-- Projected 3D Labels Overlay -->
+  <div id="spatialOverlay" aria-hidden="true"></div>
+
+  <!-- WebGL Error Fallback -->
+  <div id="errorModal" class="fixed inset-0 z-50 hidden flex-col items-center justify-center bg-void/95 p-6 text-center">
+    <div class="max-w-md rounded-2xl border border-rose-500/40 bg-slate-900 p-6 shadow-2xl">
+      <h2 class="text-base font-semibold text-rose-300">WebGL / Three.js Notice</h2>
+      <p id="errorText" class="mt-2 text-xs leading-relaxed text-slate-300">
+        Unable to initialize WebGL or load Three.js. Please ensure WebGL is enabled and reload.
+      </p>
+    </div>
+  </div>
+
+  <!-- Top-Left Camera Presets & Title Bar -->
+  <header
+    class="fixed left-3 top-3 z-20 flex max-w-[calc(100vw-1.5rem)] flex-col gap-2.5 rounded-2xl border border-slate-800/90 bg-hud p-3.5 shadow-2xl backdrop-blur-md sm:left-4 sm:top-4 sm:max-w-xl"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+          Concentric Field-Vector Planetary Engine
+        </span>
+      </div>
+      <span class="rounded-full border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 font-mono text-[10px] text-slate-300">
+        Click Any Body/Cell to Inspect • Drag to Orbit
+      </span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Multi-View Camera Presets">
+      <button
+        type="button"
+        data-view="oblique"
+        class="view-btn rounded-xl border border-sky-400/60 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/30"
+      >
+        Oblique 3D View
+      </button>
+      <button
+        type="button"
+        data-view="top"
+        class="view-btn rounded-xl border border-slate-700/90 bg-slate-800/75 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-emerald-400/50 hover:text-emerald-200"
+      >
+        Top-Down Orbital View
+      </button>
+      <button
+        type="button"
+        data-view="side"
+        class="view-btn rounded-xl border border-slate-700/90 bg-slate-800/75 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-amber-400/50 hover:text-amber-200"
+      >
+        Low-Angle / Side-Tilt View
+      </button>
+      <button
+        id="resetViewBtn"
+        type="button"
+        class="rounded-xl border border-slate-700/90 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white"
+      >
+        Reset View
+      </button>
+    </div>
+  </header>
+
+  <!-- Mobile / Tablet Collapsible HUD Toggle -->
+  <button
+    id="hudToggleBtn"
+    type="button"
+    class="fixed right-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-hud px-3 py-2 text-xs font-semibold text-slate-200 shadow-xl backdrop-blur-md hover:border-sky-400/50 sm:right-4 sm:top-4 lg:hidden"
+    aria-expanded="true"
+  >
+    <span>Controls &amp; Inspector</span>
+  </button>
+
+  <!-- Right Collapsible Glassmorphism HUD Control & Inspector Drawer -->
+  <aside
+    id="hudPanel"
+    class="hud-scroll fixed bottom-3 right-3 top-16 z-20 flex w-[calc(100vw-1.5rem)] max-w-sm flex-col gap-3 overflow-y-auto rounded-2xl border border-slate-800/90 bg-hud p-3.5 shadow-2xl backdrop-blur-md transition-transform duration-200 sm:bottom-4 sm:right-4 sm:top-4"
+  >
+    <!-- Header + Play/Pause -->
+    <div class="flex items-center justify-between gap-2 border-b border-slate-800/90 pb-2.5">
+      <div>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-200">
+          Engine &amp; Field Controls
+        </h2>
+        <p class="text-[11px] text-slate-400">Wave-Triggered Charging &amp; Live Discharge</p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button
+          id="playPauseBtn"
+          type="button"
+          class="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+        >
+          Pause
+        </button>
+        <button
+          id="resetSimBtn"
+          type="button"
+          class="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[11px] font-medium text-amber-200 hover:bg-amber-500/25"
+        >
+          Defaults
+        </button>
+      </div>
+    </div>
+
+    <!-- Core Sliders -->
+    <div class="space-y-2.5">
+      <!-- Simulation Speed -->
+      <div class="rounded-xl border border-slate-800/90 bg-hudCard p-2.5">
+        <div class="mb-1 flex items-center justify-between text-xs">
+          <label for="simSpeedSlider" class="font-semibold text-sky-300">Simulation Speed</label>
+          <span id="simSpeedVal" class="font-mono text-[11px] font-semibold text-sky-200">1.00×</span>
+        </div>
+        <input
+          id="simSpeedSlider"
+          type="range"
+          min="0.20"
+          max="2.50"
+          step="0.05"
+          value="1.00"
+          class="engine-slider"
+          style="--thumb: #38bdf8; --glow: rgba(56, 189, 248, 0.5);"
+        />
+      </div>
+
+      <!-- Surya Wave / Charge Intensity -->
+      <div class="rounded-xl border border-slate-800/90 bg-hudCard p-2.5">
+        <div class="mb-1 flex items-center justify-between text-xs">
+          <label for="suryaIntensitySlider" class="font-semibold text-amber-300">
+            Sūrya Wave / Charge Intensity
+          </label>
+          <span id="suryaIntensityVal" class="font-mono text-[11px] font-semibold text-amber-200">100%</span>
+        </div>
+        <input
+          id="suryaIntensitySlider"
+          type="range"
+          min="30"
+          max="180"
+          step="5"
+          value="100"
+          class="engine-slider"
+          style="--thumb: #f59e0b; --glow: rgba(245, 158, 11, 0.5);"
+        />
+      </div>
+
+      <!-- Chandra Discharge Interval -->
+      <div class="rounded-xl border border-slate-800/90 bg-hudCard p-2.5">
+        <div class="mb-1 flex items-center justify-between text-xs">
+          <label for="chandraIntervalSlider" class="font-semibold text-slate-200">
+            Chandra Discharge Threshold
+          </label>
+          <span id="chandraIntervalVal" class="font-mono text-[11px] font-semibold text-slate-200">75%</span>
+        </div>
+        <input
+          id="chandraIntervalSlider"
+          type="range"
+          min="35"
+          max="100"
+          step="5"
+          value="75"
+          class="engine-slider"
+          style="--thumb: #f8fafc; --glow: rgba(248, 250, 252, 0.5);"
+        />
+      </div>
+    </div>
+
+    <!-- Layer Visibility Toggles -->
+    <div class="rounded-xl border border-slate-800/90 bg-hudCard p-2.5">
+      <div class="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Layer &amp; Flux Visibility
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-amber-500/40">
+          <input id="visSuryaWaves" type="checkbox" checked class="accent-amber-400" />
+          <span class="text-slate-200">Sūrya Waves</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-slate-400/40">
+          <input id="visChandra" type="checkbox" checked class="accent-slate-200" />
+          <span class="text-slate-200">Chandra Flux</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-cyan-500/40">
+          <input id="visNakshatra" type="checkbox" checked class="accent-cyan-400" />
+          <span class="text-slate-200">Nakṣatra Grid</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-purple-500/40">
+          <input id="visGrahas" type="checkbox" checked class="accent-purple-400" />
+          <span class="text-slate-200">5 Graha Arcs</span>
+        </label>
+        <label class="col-span-2 flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-emerald-500/40">
+          <input id="visLabels" type="checkbox" checked class="accent-emerald-400" />
+          <span class="text-slate-200">3D Floating Spatial Labels</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Component Quick-Select & Live Inspector -->
+    <div class="rounded-xl border border-slate-800/90 bg-hudCard p-3">
+      <div class="mb-2 flex items-center justify-between">
+        <span class="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+          Component Telemetry Inspector
+        </span>
+        <span class="font-mono text-[10px] text-slate-400">Click 3D or Select</span>
+      </div>
+
+      <!-- Quick-Select Pills for all 9 Component Groups -->
+      <div class="mb-2.5 flex flex-wrap gap-1" role="group" aria-label="Select Component to Inspect">
+        <button type="button" data-select-id="prithwi" class="comp-pill rounded-md border border-emerald-400/70 bg-emerald-500/20 px-2 py-1 font-mono text-[10px] font-semibold text-emerald-200">Prithwi</button>
+        <button type="button" data-select-id="surya" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-amber-300 hover:border-amber-400/50">Sūrya</button>
+        <button type="button" data-select-id="chandra" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-slate-200 hover:border-slate-400/50">Chandra</button>
+        <button type="button" data-select-id="nakshatra" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-cyan-300 hover:border-cyan-400/50">Nakṣatra #1</button>
+        <button type="button" data-select-id="budha" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-green-300 hover:border-green-400/50">Budha</button>
+        <button type="button" data-select-id="mangala" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-rose-300 hover:border-rose-400/50">Maṅgala</button>
+        <button type="button" data-select-id="brihaspati" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-yellow-300 hover:border-yellow-400/50">Bṛhaspati</button>
+        <button type="button" data-select-id="shukra" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-sky-300 hover:border-sky-400/50">Śukra</button>
+        <button type="button" data-select-id="shani" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-violet-300 hover:border-violet-400/50">Śani</button>
+      </div>
+
+      <!-- Live Readout Card -->
+      <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3">
+        <div class="flex items-center justify-between gap-2">
+          <div id="inspName" class="font-mono text-xs font-bold text-emerald-300">PRITHWI (CENTRAL CORE)</div>
+          <span id="inspAngle" class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">0.0°</span>
+        </div>
+
+        <!-- Live Charge Bar -->
+        <div class="mt-2">
+          <div class="mb-1 flex items-center justify-between font-mono text-[10px]">
+            <span class="text-slate-400">ACTIVE FIELD CHARGE</span>
+            <span id="inspChargePct" class="font-semibold text-emerald-300">68%</span>
+          </div>
+          <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div id="inspChargeBar" class="h-full rounded-full bg-emerald-400 transition-all duration-100" style="width: 68%"></div>
+          </div>
+        </div>
+
+        <div class="mt-2.5 space-y-1.5 text-[11px] leading-relaxed">
+          <div>
+            <span class="font-mono text-[10px] font-semibold uppercase text-slate-400">Wave Role: </span>
+            <span id="inspRole" class="text-slate-200">Central resonant receiver &amp; standing-field anchor at (0,0,0).</span>
+          </div>
+          <div>
+            <span class="font-mono text-[10px] font-semibold uppercase text-slate-400">Output Flux: </span>
+            <span id="inspOutput" class="text-slate-300">Surface harmonic ripples &amp; corona pulses triggered on incoming flux impacts.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom-Left Crisp Legend -->
+  <footer
+    class="fixed bottom-3 left-3 z-20 hidden max-w-2xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-slate-800/90 bg-hud px-3.5 py-2 text-[10px] font-mono text-slate-300 shadow-xl backdrop-blur-md sm:bottom-4 sm:left-4 md:flex"
+  >
+    <span class="inline-flex items-center gap-1.5 text-emerald-300"><span class="h-2 w-2 rounded-full bg-emerald-400"></span>Prithwi (Core)</span>
+    <span class="inline-flex items-center gap-1.5 text-amber-300"><span class="h-2 w-2 rounded-full bg-amber-400"></span>Sūrya (Wave Emitter)</span>
+    <span class="inline-flex items-center gap-1.5 text-slate-100"><span class="h-2 w-2 rounded-full bg-white"></span>Chandra (Capacitor)</span>
+    <span class="inline-flex items-center gap-1.5 text-cyan-300"><span class="h-2 w-2 rounded-full bg-cyan-300"></span>27 Nakṣatras (Stator)</span>
+    <span class="inline-flex items-center gap-1.5 text-green-300"><span class="h-2 w-2 rounded-full bg-green-400"></span>Budha</span>
+    <span class="inline-flex items-center gap-1.5 text-rose-300"><span class="h-2 w-2 rounded-full bg-rose-500"></span>Maṅgala</span>
+    <span class="inline-flex items-center gap-1.5 text-yellow-300"><span class="h-2 w-2 rounded-full bg-yellow-300"></span>Bṛhaspati</span>
+    <span class="inline-flex items-center gap-1.5 text-sky-300"><span class="h-2 w-2 rounded-full bg-sky-400"></span>Śukra (Spiral)</span>
+    <span class="inline-flex items-center gap-1.5 text-violet-300"><span class="h-2 w-2 rounded-full bg-violet-400"></span>Śani</span>
+	<span class="inline-flex items-center gap-1.5 text-violet-300"><span class="h-2 w-2 rounded-full bg-violet-400"></span><b>For more details, refer to https://legendofbharatbarsha.home.blog</b></span>
+  </footer>
+
+  <!-- Three.js r128 + OrbitControls via jsDelivr CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+    /**
+     * Concentric Field-Vector Planetary Engine 3D Simulation
+     * Architecture:
+     * - Tilted 3D concentric field plane centered at Prithwi (0,0,0)
+     * - Layer 1: Surya revolving fiery arc emitting outward propagating wave fronts
+     * - Layer 2: Chandra white capacitor arc charging ONLY when Surya's wave front reaches its angle/radius,
+     *   discharging inward white flux streams from Chandra's live position onto Prithwi
+     * - Layer 3: Stationary 27-cell Nakshatra stator grid; cells charge when Surya's wave sweeps across,
+     *   modulate passing waves, and emit continuous pale inward laser rays proportional to cell charge
+     * - Outer Layer: 5 Grahas (Budha, Mangala, Brihaspati, Shukra spiral, Shani) on distinct radii,
+     *   inclinations, and angular speeds; charging ONLY upon Surya wave front arrival and discharging
+     *   distinct inward flux streams from their live positions onto Prithwi.
+     */
+    (function () {
+      const errorModal = document.getElementById('errorModal');
+      const errorText = document.getElementById('errorText');
+
+      function failGracefully(msg) {
+        errorText.textContent = msg;
+        errorModal.classList.remove('hidden');
+        errorModal.classList.add('flex');
+      }
+
+      if (typeof THREE === 'undefined') {
+        failGracefully('Three.js failed to load from jsDelivr CDN. Please verify your internet connection.');
+        return;
+      }
+
+      try {
+        const probe = document.createElement('canvas');
+        if (!(probe.getContext('webgl') || probe.getContext('experimental-webgl'))) {
+          failGracefully('WebGL is disabled or unsupported in this browser.');
+          return;
+        }
+      } catch (e) {
+        failGracefully('WebGL initialization error: ' + e.message);
+        return;
+      }
+
+      // =========================================================================
+      // 1. CONSTANTS & SIMULATION STATE
+      // =========================================================================
+      const NAKSHATRA_NAMES = [
+        'Aśvinī', 'Bharaṇī', 'Kṛttikā', 'Rohiṇī', 'Mṛgaśīrṣa', 'Ārdrā',
+        'Punarvasu', 'Puṣya', 'Āśleṣā', 'Maghā', 'Pūrvaphalgunī', 'Uttaraphalgunī',
+        'Hasta', 'Citrā', 'Svātī', 'Viśākhā', 'Anurādhā', 'Jyeṣṭhā',
+        'Mūla', 'Pūrvāṣāḍhā', 'Uttarāṣāḍhā', 'Śravaṇa', 'Dhaniṣṭhā', 'Śatabhiṣā',
+        'Pūrvabhādrapadā', 'Uttarabhadrapadā', 'Revatī'
+      ];
+
+      const RADII = {
+        prithwi: 1.55,
+        surya: 3.1,
+        chandra: 5.0,
+        nakshatraInner: 6.4,
+        nakshatraOuter: 8.6,
+        budha: 10.3,
+        mangala: 11.7,
+        brihaspati: 13.2,
+        shukra: 14.7,
+        shani: 16.3,
+        maxWave: 17.6,
+      };
+
+      const DEFAULTS = Object.freeze({
+        simSpeed: 1.0,
+        suryaIntensity: 100,    // %
+        chandraThreshold: 75,   // % charge threshold to trigger discharge burst
+      });
+
+      const state = {
+        ...DEFAULTS,
+        isRunning: true,
+        simTime: 0,
+        selectedId: 'prithwi',
+        selectedNakshatraIdx: 0,
+        activeView: 'oblique',
+        visSuryaWaves: true,
+        visChandra: true,
+        visNakshatra: true,
+        visGrahas: true,
+        visLabels: true,
+      };
+
+      // =========================================================================
+      // 2. SCENE, CAMERA, RENDERER & ORBIT CONTROLS
+      // =========================================================================
+      const mount = document.getElementById('canvasMount');
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x03060f, 0.011);
+
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 220);
+      camera.position.set(0, 17.5, 25.5);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.18;
+      mount.appendChild(renderer.domElement);
+
+      let controls = null;
+      if (typeof THREE.OrbitControls !== 'undefined') {
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.065;
+        controls.minDistance = 6;
+        controls.maxDistance = 65;
+        controls.target.set(0, 0, 0);
+      }
+
+      const camTween = {
+        active: false,
+        pos: new THREE.Vector3(0, 17.5, 25.5),
+        target: new THREE.Vector3(0, 0, 0),
+      };
+
+      const VIEW_PRESETS = {
+        oblique: { pos: new THREE.Vector3(0, 17.5, 25.5), target: new THREE.Vector3(0, 0, 0) },
+        top: { pos: new THREE.Vector3(0.01, 33.5, 0.01), target: new THREE.Vector3(0, 0, 0) },
+        side: { pos: new THREE.Vector3(28.5, 5.2, 6.5), target: new THREE.Vector3(0, 0, 0) },
+      };
+
+      function applyCameraPreset(viewName) {
+        const p = VIEW_PRESETS[viewName];
+        if (!p) return;
+        state.activeView = viewName;
+        camTween.pos.copy(p.pos);
+        camTween.target.copy(p.target);
+        camTween.active = true;
+
+        document.querySelectorAll('.view-btn').forEach((btn) => {
+          const active = btn.dataset.view === viewName;
+          btn.className = active
+            ? 'view-btn rounded-xl border border-sky-400/60 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/30'
+            : 'view-btn rounded-xl border border-slate-700/90 bg-slate-800/75 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-sky-400/40 hover:text-white';
+        });
+      }
+
+      if (controls) {
+        controls.addEventListener('start', () => {
+          camTween.active = false;
+        });
+      }
+
+      // =========================================================================
+      // 3. LIGHTING & DEEP-SPACE ENVIRONMENT
+      // =========================================================================
+      scene.add(new THREE.AmbientLight(0x1e293b, 1.4));
+
+      const corePointLight = new THREE.PointLight(0x10b981, 2.2, 32, 1.5);
+      scene.add(corePointLight);
+
+      const suryaPointLight = new THREE.PointLight(0xf59e0b, 2.6, 36, 1.4);
+      scene.add(suryaPointLight);
+
+      // Deep space starfield
+      (function buildStarfield() {
+        const count = 1100;
+        const pos = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          const r = 38 + Math.random() * 80;
+          const th = Math.random() * Math.PI * 2;
+          const ph = Math.acos(2 * Math.random() - 1);
+          pos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+          pos[i * 3 + 1] = r * Math.cos(ph);
+          pos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        scene.add(
+          new THREE.Points(
+            geo,
+            new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.25, transparent: true, opacity: 0.55 })
+          )
+        );
+      })();
+
+      // Master tilted concentric orbital/field plane group
+      const enginePlane = new THREE.Group();
+      enginePlane.rotation.x = 0.24; // Subtle natural 3D tilt
+      enginePlane.rotation.z = -0.10;
+      scene.add(enginePlane);
+
+      // Subtle concentric orbital guide rings
+      [RADII.surya, RADII.chandra, RADII.budha, RADII.mangala, RADII.brihaspati, RADII.shukra, RADII.shani].forEach(
+        (r, idx) => {
+          const ringGeo = new THREE.RingGeometry(r - 0.02, r + 0.02, 112, 1);
+          ringGeo.rotateX(-Math.PI / 2);
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: idx < 2 ? 0x475569 : 0x334155,
+            transparent: true,
+            opacity: 0.22,
+            side: THREE.DoubleSide,
+          });
+          enginePlane.add(new THREE.Mesh(ringGeo, ringMat));
+        }
+      );
+
+      // Clickable raycast targets registry
+      const clickableMeshes = [];
+
+      // =========================================================================
+      // 4. CENTER: PRITHWI (GLOWING EMERALD SPHERE + REACTIVE IMPACT RIPPLES)
+      // =========================================================================
+      const prithwiGroup = new THREE.Group();
+      enginePlane.add(prithwiGroup);
+
+      const prithwiUniforms = {
+        uTime: { value: 0 },
+        uImpactPulse: { value: 0 },
+        uImpactColor: { value: new THREE.Color(0x34d399) },
+        uChargeLevel: { value: 0.68 },
+      };
+
+      const prithwiShaderMat = new THREE.ShaderMaterial({
+        uniforms: prithwiUniforms,
+        vertexShader: `
+          uniform float uTime;
+          uniform float uImpactPulse;
+          varying vec3 vNormal;
+          varying vec3 vViewPosition;
+          varying vec3 vLocalPos;
+
+          void main() {
+            vLocalPos = position;
+            vec3 pos = position;
+            // Subtle surface harmonic displacement on incoming flux impact
+            float ripple = sin(pos.y * 8.0 + uTime * 9.0) * cos(pos.x * 8.0 - uTime * 7.0);
+            pos += normal * (ripple * 0.045 * uImpactPulse);
+
+            vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewPosition = -mvPosition.xyz;
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uImpactPulse;
+          uniform vec3 uImpactColor;
+          uniform float uChargeLevel;
+
+          varying vec3 vNormal;
+          varying vec3 vViewPosition;
+          varying vec3 vLocalPos;
+
+          void main() {
+            vec3 normal = normalize(vNormal);
+            vec3 viewDir = normalize(vViewPosition);
+            float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.3);
+
+            // Procedural swirling emerald/jade energy veins
+            float n1 = sin(vLocalPos.x * 4.5 + uTime * 1.4) * cos(vLocalPos.z * 4.5 - uTime * 1.1);
+            float n2 = sin(vLocalPos.y * 6.0 + n1 * 2.5 + uTime * 2.0);
+            float veins = smoothstep(-0.2, 0.85, n2);
+
+            vec3 deepJade = vec3(0.02, 0.28, 0.19);
+            vec3 brightEmerald = vec3(0.12, 0.85, 0.52);
+            vec3 coreColor = mix(deepJade, brightEmerald, veins * (0.65 + 0.35 * uChargeLevel));
+
+            // Fresnel rim corona + incoming flux impact flash
+            coreColor += vec3(0.25, 0.98, 0.68) * fresnel * 0.95;
+            coreColor = mix(coreColor, uImpactColor, clamp(uImpactPulse * 0.65, 0.0, 0.75));
+
+            gl_FragColor = vec4(coreColor, 1.0);
+          }
+        `,
+      });
+
+      const prithwiMesh = new THREE.Mesh(new THREE.SphereGeometry(RADII.prithwi, 48, 48), prithwiShaderMat);
+      prithwiMesh.userData = { inspectId: 'prithwi' };
+      prithwiGroup.add(prithwiMesh);
+      clickableMeshes.push(prithwiMesh);
+
+      // Outer atmospheric corona halo around Prithwi
+      const coronaMat = new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.BackSide,
+      });
+      const prithwiCorona = new THREE.Mesh(new THREE.SphereGeometry(RADII.prithwi * 1.32, 32, 32), coronaMat);
+      prithwiGroup.add(prithwiCorona);
+
+      // Expanding equatorial impact rings on Prithwi when hit by discharge streams
+      const impactRings = [];
+      for (let i = 0; i < 6; i++) {
+        const rGeo = new THREE.RingGeometry(RADII.prithwi * 1.02, RADII.prithwi * 1.10, 48);
+        rGeo.rotateX(-Math.PI / 2);
+        const rMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const rMesh = new THREE.Mesh(rGeo, rMat);
+        prithwiGroup.add(rMesh);
+        impactRings.push({ mesh: rMesh, life: 0, maxLife: 0.75 });
+      }
+
+      let prithwiEnergyAccumulator = 0.68;
+
+      function triggerPrithwiImpact(colorHex, strength) {
+        prithwiUniforms.uImpactPulse.value = Math.min(1.4, prithwiUniforms.uImpactPulse.value + strength);
+        prithwiUniforms.uImpactColor.value.setHex(colorHex);
+        prithwiEnergyAccumulator = Math.min(1.0, prithwiEnergyAccumulator + strength * 0.12);
+
+        const slot = impactRings.find((r) => r.life <= 0);
+        if (slot) {
+          slot.life = slot.maxLife;
+          slot.mesh.material.color.setHex(colorHex);
+          slot.mesh.scale.setScalar(1.0);
+        }
+      }
+
+      // =========================================================================
+      // HELPER: CREATE CURVED 3D LUMINOUS ARC MESH & PROCEDURAL TEXTURES
+      // =========================================================================
+      function normalizeAngle(rad) {
+        let a = rad % (Math.PI * 2);
+        if (a < 0) a += Math.PI * 2;
+        return a;
+      }
+
+      function angularDistance(a, b) {
+        const diff = Math.abs(normalizeAngle(a) - normalizeAngle(b));
+        return Math.min(diff, Math.PI * 2 - diff);
+      }
+
+      function createArcTubeGeometry(radius, arcSpanRad, tubeRadius, radialSegs = 40, tubularSegs = 12) {
+        const pts = [];
+        for (let i = 0; i <= radialSegs; i++) {
+          const t = (i / radialSegs - 0.5) * arcSpanRad;
+          pts.push(new THREE.Vector3(Math.cos(t) * radius, 0, Math.sin(t) * radius));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        return new THREE.TubeGeometry(curve, radialSegs, tubeRadius, tubularSegs, false);
+      }
+
+      // Procedural canvas textures for distinct Graha surface signatures
+      function buildProceduralTexture(type) {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 64;
+        const ctx = c.getContext('2d');
+
+        if (type === 'crystal') {
+          // Budha: faceted emerald crystal sparkles
+          ctx.fillStyle = '#064e3b';
+          ctx.fillRect(0, 0, 256, 64);
+          for (let i = 0; i < 65; i++) {
+            const x = Math.random() * 256;
+            const y = Math.random() * 64;
+            ctx.fillStyle = i % 2 === 0 ? '#6ee7b7' : '#a7f3d0';
+            ctx.beginPath();
+            ctx.moveTo(x, y - 6);
+            ctx.lineTo(x + 5, y);
+            ctx.lineTo(x, y + 6);
+            ctx.lineTo(x - 5, y);
+            ctx.closePath();
+            ctx.fill();
+          }
+        } else if (type === 'ember') {
+          // Mangala: frictional ember striations
+          const grad = ctx.createLinearGradient(0, 0, 256, 0);
+          grad.addColorStop(0, '#7f1d1d');
+          grad.addColorStop(0.5, '#ef4444');
+          grad.addColorStop(1, '#f97316');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 256, 64);
+          ctx.strokeStyle = '#fecaca';
+          ctx.lineWidth = 1.5;
+          for (let i = 0; i < 34; i++) {
+            ctx.beginPath();
+            const y = Math.random() * 64;
+            ctx.moveTo(0, y);
+            ctx.lineTo(256, y + (Math.random() - 0.5) * 14);
+            ctx.stroke();
+          }
+        } else if (type === 'smoothGlow') {
+          // Brihaspati: smooth golden-amber harmonic bands
+          const grad = ctx.createLinearGradient(0, 0, 0, 64);
+          grad.addColorStop(0, '#ca8a04');
+          grad.addColorStop(0.5, '#fef08a');
+          grad.addColorStop(1, '#ca8a04');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 256, 64);
+        } else if (type === 'particleTrail') {
+          // Shani: deep violet speckled particle discharge texture
+          ctx.fillStyle = '#2e1065';
+          ctx.fillRect(0, 0, 256, 64);
+          for (let i = 0; i < 95; i++) {
+            ctx.fillStyle = i % 3 === 0 ? '#ddd6fe' : '#8b5cf6';
+            ctx.fillRect(Math.random() * 256, Math.random() * 64, 3, 2);
+          }
+        }
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      // =========================================================================
+      // 5. LAYER 1: SURYA (REVOLVING FIERY ARC + OUTWARD WAVE FRONT EMITTER)
+      // =========================================================================
+      const suryaPivot = new THREE.Group();
+      enginePlane.add(suryaPivot);
+
+      const suryaUniforms = {
+        uTime: { value: 0 },
+        uIntensity: { value: 1.0 },
+      };
+
+      const suryaArcMat = new THREE.ShaderMaterial({
+        uniforms: suryaUniforms,
+        transparent: true,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uIntensity;
+          varying vec2 vUv;
+
+          void main() {
+            // Taper ends smoothly along arc length (vUv.x)
+            float edgeFade = sin(vUv.x * 3.14159265);
+            float plasma = 0.7 + 0.3 * sin(vUv.x * 24.0 - uTime * 12.0 + sin(vUv.y * 10.0));
+            vec3 hotCore = vec3(1.0, 0.96, 0.72);
+            vec3 fieryAmber = vec3(0.98, 0.52, 0.05);
+            vec3 col = mix(fieryAmber, hotCore, plasma * edgeFade);
+            float alpha = pow(edgeFade, 0.65) * clamp(0.75 + 0.25 * uIntensity, 0.4, 1.0);
+            gl_FragColor = vec4(col * (1.1 + 0.35 * uIntensity), alpha);
+          }
+        `,
+      });
+
+      const suryaArcMesh = new THREE.Mesh(
+        createArcTubeGeometry(RADII.surya, 1.35, 0.22, 44, 12),
+        suryaArcMat
+      );
+      suryaArcMesh.userData = { inspectId: 'surya' };
+      suryaPivot.add(suryaArcMesh);
+      clickableMeshes.push(suryaArcMesh);
+
+      // Fiery solar plasma corona head at center of Surya arc
+      const suryaHeadMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 20, 20),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      suryaHeadMesh.position.set(RADII.surya, 0, 0);
+      suryaPivot.add(suryaHeadMesh);
+
+      // Outward Propagating Radial Wave Fronts emitted by Surya
+      // Each wave front stores its current radius `r`, emission angle `angle`, span, and speed,
+      // and physically charges Chandra, Nakshatra cells, and Grahas ONLY when `r` crosses their orbit!
+      const waveFrontGroup = new THREE.Group();
+      enginePlane.add(waveFrontGroup);
+
+      const activeWaveFronts = [];
+      const WAVE_POOL_SIZE = 14;
+      const wavePool = [];
+
+      for (let i = 0; i < WAVE_POOL_SIZE; i++) {
+        // Unit-radius arc mesh scaled dynamically as radius expands
+        const wGeo = createArcTubeGeometry(1.0, 1.75, 0.022, 44, 8);
+        const wMat = new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+        const wMesh = new THREE.Mesh(wGeo, wMat);
+        waveFrontGroup.add(wMesh);
+        wavePool.push({
+          mesh: wMesh,
+          active: false,
+          r: RADII.surya,
+          prevR: RADII.surya,
+          angle: 0,
+          speed: 4.8,
+          strength: 1.0,
+          frequencyMod: 1.0,
+          tintHex: 0xfbbf24,
+          chargedTargets: new Set(),
+        });
+      }
+
+      let suryaAngle = 0.3;
+      let waveEmitTimer = 0;
+
+      function emitSuryaWaveFront() {
+        const slot = wavePool.find((w) => !w.active);
+        if (!slot) return;
+        const intensity = state.suryaIntensity / 100;
+        slot.active = true;
+        slot.r = RADII.surya + 0.2;
+        slot.prevR = slot.r;
+        slot.angle = suryaAngle;
+        slot.speed = 4.6 * (0.85 + 0.15 * intensity);
+        slot.strength = intensity;
+        slot.frequencyMod = 1.0;
+        slot.tintHex = 0xfbbf24;
+        slot.chargedTargets.clear();
+
+        slot.mesh.visible = state.visSuryaWaves;
+        slot.mesh.rotation.y = -slot.angle;
+        slot.mesh.scale.set(slot.r, 1.0, slot.r);
+        slot.mesh.material.color.setHex(0xfbbf24);
+        slot.mesh.material.opacity = 0.82;
+        activeWaveFronts.push(slot);
+      }
+
+      // =========================================================================
+      // INWARD DISCHARGE STREAM POOL (From Chandra, Budha, Mangala, Brihaspati, Shukra, Shani -> Prithwi)
+      // =========================================================================
+      const dischargeGroup = new THREE.Group();
+      enginePlane.add(dischargeGroup);
+
+      const DISCHARGE_POOL_SIZE = 28;
+      const dischargePool = [];
+
+      for (let i = 0; i < DISCHARGE_POOL_SIZE; i++) {
+        // Line/ribbon + head pulse traveling from emitter's live position to Prithwi (0,0,0)
+        const geo = new THREE.BufferGeometry();
+        const positions = new Float32Array(18 * 3);
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.LineBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0,
+        });
+        const line = new THREE.Line(geo, mat);
+
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.16, 10, 10),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })
+        );
+
+        dischargeGroup.add(line);
+        dischargeGroup.add(head);
+
+        dischargePool.push({
+          active: false,
+          line,
+          head,
+          origin: new THREE.Vector3(),
+          progress: 0,
+          speed: 1.8,
+          colorHex: 0xffffff,
+          style: 'straight', // 'straight' | 'oscillatory' | 'helical' | 'broad' | 'damped'
+          strength: 1.0,
+        });
+      }
+
+      function spawnInwardDischarge(originVec3, colorHex, style, strength = 1.0, speed = 1.85) {
+        const slot = dischargePool.find((d) => !d.active);
+        if (!slot) return;
+        slot.active = true;
+        slot.origin.copy(originVec3);
+        slot.progress = 0;
+        slot.speed = speed;
+        slot.colorHex = colorHex;
+        slot.style = style;
+        slot.strength = strength;
+
+        slot.line.material.color.setHex(colorHex);
+        slot.line.material.opacity = 0.92;
+        slot.head.material.color.setHex(colorHex);
+        slot.head.material.opacity = 1.0;
+        slot.head.scale.setScalar(0.85 + 0.35 * strength);
+      }
+
+      // =========================================================================
+      // 6. LAYER 2: CHANDRA (WHITE CAPACITOR ARC + PERIODIC INWARD DISCHARGE)
+      // =========================================================================
+      const chandraPivot = new THREE.Group();
+      enginePlane.add(chandraPivot);
+
+      const chandraMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0xe2e8f0,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.92,
+      });
+
+      const chandraArcMesh = new THREE.Mesh(
+        createArcTubeGeometry(RADII.chandra, 1.15, 0.17, 36, 12),
+        chandraMat
+      );
+      chandraArcMesh.userData = { inspectId: 'chandra' };
+      chandraPivot.add(chandraArcMesh);
+      clickableMeshes.push(chandraArcMesh);
+
+      const chandraState = {
+        angle: 2.1,
+        angularSpeed: 0.62,
+        charge: 0.35, // 0..1
+        flashTimer: 0,
+      };
+
+      // =========================================================================
+      // 7. LAYER 3: NAKṢATRA-S (STATIONARY 27-CELL STATOR GRID + PALE INWARD LASERS)
+      // =========================================================================
+      const nakshatraGroup = new THREE.Group();
+      enginePlane.add(nakshatraGroup);
+
+      const CELL_COUNT = 27;
+      const cellAngleSpan = (Math.PI * 2) / CELL_COUNT;
+      const nakshatraCells = [];
+
+      // Crisp inner and outer stator rims
+      [RADII.nakshatraInner, RADII.nakshatraOuter].forEach((r) => {
+        const rimGeo = new THREE.RingGeometry(r - 0.035, r + 0.035, 108, 1);
+        rimGeo.rotateX(-Math.PI / 2);
+        const rimMat = new THREE.MeshBasicMaterial({
+          color: 0x67e8f9,
+          transparent: true,
+          opacity: 0.48,
+          side: THREE.DoubleSide,
+        });
+        nakshatraGroup.add(new THREE.Mesh(rimGeo, rimMat));
+      });
+
+      for (let i = 0; i < CELL_COUNT; i++) {
+        const startTheta = i * cellAngleSpan;
+        const midTheta = startTheta + cellAngleSpan * 0.5;
+
+        // Individual curved sector tile
+        const segGeo = new THREE.RingGeometry(
+          RADII.nakshatraInner + 0.05,
+          RADII.nakshatraOuter - 0.05,
+          6,
+          1,
+          startTheta + 0.012,
+          cellAngleSpan - 0.024
+        );
+        segGeo.rotateX(-Math.PI / 2);
+
+        // Distinct subtle harmonic tint & wave modulation factor per Nakshatra cell
+        const harmonicHue = (i / CELL_COUNT) * 0.16 + 0.48; // Cyan-to-aquamarine/gold shimmer
+        const baseTint = new THREE.Color().setHSL(harmonicHue, 0.72, 0.56);
+
+        const segMat = new THREE.MeshBasicMaterial({
+          color: baseTint,
+          transparent: true,
+          opacity: 0.12,
+          side: THREE.DoubleSide,
+        });
+
+        const segMesh = new THREE.Mesh(segGeo, segMat);
+        segMesh.userData = { inspectId: 'nakshatra', cellIndex: i };
+        nakshatraGroup.add(segMesh);
+        clickableMeshes.push(segMesh);
+
+        // Radial divider line
+        const divGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(Math.cos(startTheta) * RADII.nakshatraInner, 0.01, Math.sin(startTheta) * RADII.nakshatraInner),
+          new THREE.Vector3(Math.cos(startTheta) * RADII.nakshatraOuter, 0.01, Math.sin(startTheta) * RADII.nakshatraOuter),
+        ]);
+        nakshatraGroup.add(
+          new THREE.Line(
+            divGeo,
+            new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.32 })
+          )
+        );
+
+        // Continuous pale inward laser ray from this Nakshatra cell onto Prithwi
+        const cellMidR = (RADII.nakshatraInner + RADII.nakshatraOuter) * 0.5;
+        const startVec = new THREE.Vector3(Math.cos(midTheta) * cellMidR, 0.02, Math.sin(midTheta) * cellMidR);
+        const endVec = new THREE.Vector3(
+          Math.cos(midTheta) * (RADII.prithwi * 0.98),
+          0.0,
+          Math.sin(midTheta) * (RADII.prithwi * 0.98)
+        );
+        const laserGeo = new THREE.BufferGeometry().setFromPoints([startVec, endVec]);
+        const laserMat = new THREE.LineBasicMaterial({
+          color: 0xe0f2fe, // Pale luminous cyan-white laser
+          transparent: true,
+          opacity: 0.04,
+        });
+        const laserLine = new THREE.Line(laserGeo, laserMat);
+        nakshatraGroup.add(laserLine);
+
+        nakshatraCells.push({
+          index: i,
+          name: NAKSHATRA_NAMES[i],
+          midAngle: midTheta,
+          charge: 0.15 + 0.15 * Math.sin(i * 0.7),
+          freqShift: 0.75 + 0.55 * ((i * 7) % 11) / 10, // Distinct per-cell wave modulation factor
+          baseTint,
+          mesh: segMesh,
+          laserLine,
+        });
+      }
+
+      // =========================================================================
+      // 8. OUTER LAYER: FIVE DISTINCT GRAHA ARCS & SHUKRA 3D HELICAL SPIRAL
+      // =========================================================================
+      const grahasGroup = new THREE.Group();
+      enginePlane.add(grahasGroup);
+
+      // Helper for Shukra's 3D Helical / Braided Spiral Tube Geometry
+      function createHelicalSpiralGeometry(radius, arcSpanRad, coilTurns = 11, coilRadius = 0.24) {
+        const pts = [];
+        const steps = 140;
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const theta = (u - 0.5) * arcSpanRad;
+          const phi = u * Math.PI * 2 * coilTurns;
+          const rOffset = Math.cos(phi) * coilRadius;
+          const yOffset = Math.sin(phi) * coilRadius;
+          const r = radius + rOffset;
+          pts.push(new THREE.Vector3(Math.cos(theta) * r, yOffset, Math.sin(theta) * r));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        return new THREE.TubeGeometry(curve, steps, 0.055, 8, false);
+      }
+
+      const grahaConfigs = [
+        {
+          id: 'budha',
+          label: 'BUDHA',
+          radius: RADII.budha,
+          arcSpan: 0.85,
+          angularSpeed: 0.92,
+          inclinationX: 0.06,
+          inclinationZ: -0.04,
+          initialAngle: 0.8,
+          colorHex: 0x22c55e,
+          emissiveHex: 0x16a34a,
+          textureType: 'crystal',
+          dischargeStyle: 'oscillatory',
+          dischargeThreshold: 0.58,
+          roleDesc: 'Rapid high-frequency harmonic modulation & carrier routing (crystal-faceted arc).',
+          outputDesc: 'Discharges rapid, high-frequency oscillatory green carrier pulses inward onto Prithwi.',
+        },
+        {
+          id: 'mangala',
+          label: 'MAṄGALA',
+          radius: RADII.mangala,
+          arcSpan: 0.92,
+          angularSpeed: 0.70,
+          inclinationX: -0.08,
+          inclinationZ: 0.05,
+          initialAngle: 2.3,
+          colorHex: 0xef4444,
+          emissiveHex: 0xdc2626,
+          textureType: 'ember',
+          dischargeStyle: 'straight',
+          dischargeThreshold: 0.68,
+          roleDesc: 'High-intensity directional impulse & frictional force vector (ember-textured crimson arc).',
+          outputDesc: 'Discharges sharp, high-velocity red directional vector bursts onto Prithwi.',
+        },
+        {
+          id: 'brihaspati',
+          label: 'BṚHASPATI',
+          radius: RADII.brihaspati,
+          arcSpan: 1.25,
+          angularSpeed: 0.46,
+          inclinationX: 0.04,
+          inclinationZ: 0.06,
+          initialAngle: 4.1,
+          colorHex: 0xfacc15,
+          emissiveHex: 0xeab308,
+          textureType: 'smoothGlow',
+          dischargeStyle: 'broad',
+          dischargeThreshold: 0.74,
+          roleDesc: 'Expansive wide-band harmonic integration (smooth golden-yellow glowing arc).',
+          outputDesc: 'Discharges broad, sweeping golden harmonic wave envelopes inward onto Prithwi.',
+        },
+        {
+          id: 'shukra',
+          label: 'ŚUKRA',
+          radius: RADII.shukra,
+          arcSpan: 1.18,
+          angularSpeed: 0.58,
+          inclinationX: -0.09,
+          inclinationZ: -0.06,
+          initialAngle: 5.2,
+          colorHex: 0x38bdf8,
+          emissiveHex: 0x0284c7,
+          textureType: 'helical',
+          dischargeStyle: 'helical',
+          dischargeThreshold: 0.70,
+          roleDesc: 'Helical, torsional & braided wave coupling (3D blue spiral coil structure).',
+          outputDesc: 'Discharges twisting, braided blue helical flux streams inward onto Prithwi.',
+        },
+        {
+          id: 'shani',
+          label: 'ŚANI',
+          radius: RADII.shani,
+          arcSpan: 1.32,
+          angularSpeed: 0.28,
+          inclinationX: 0.11,
+          inclinationZ: -0.07,
+          initialAngle: 3.3,
+          colorHex: 0x8b5cf6,
+          emissiveHex: 0x6d28d9,
+          textureType: 'particleTrail',
+          dischargeStyle: 'damped',
+          dischargeThreshold: 0.82,
+          roleDesc: 'Low-frequency damping & long-period structural containment (violet particle-trail arc).',
+          outputDesc: 'Discharges slow, long-wavelength damped violet pulses inward onto Prithwi.',
+        },
+      ];
+
+      const grahaEntities = grahaConfigs.map((cfg) => {
+        const orbitPlane = new THREE.Group();
+        orbitPlane.rotation.x = cfg.inclinationX;
+        orbitPlane.rotation.z = cfg.inclinationZ;
+        grahasGroup.add(orbitPlane);
+
+        const pivot = new THREE.Group();
+        orbitPlane.add(pivot);
+
+        let mesh;
+        if (cfg.textureType === 'helical') {
+          const geo = createHelicalSpiralGeometry(cfg.radius, cfg.arcSpan, 12, 0.25);
+          const mat = new THREE.MeshStandardMaterial({
+            color: cfg.colorHex,
+            emissive: cfg.emissiveHex,
+            emissiveIntensity: 0.85,
+            roughness: 0.2,
+            metalness: 0.3,
+          });
+          mesh = new THREE.Mesh(geo, mat);
+        } else {
+          const tex = buildProceduralTexture(cfg.textureType);
+          const geo = createArcTubeGeometry(cfg.radius, cfg.arcSpan, 0.19, 44, 12);
+          const mat = new THREE.MeshStandardMaterial({
+            color: cfg.colorHex,
+            map: tex,
+            emissive: cfg.emissiveHex,
+            emissiveMap: tex,
+            emissiveIntensity: 0.75,
+            roughness: 0.3,
+          });
+          mesh = new THREE.Mesh(geo, mat);
+        }
+
+        mesh.userData = { inspectId: cfg.id };
+        pivot.add(mesh);
+        clickableMeshes.push(mesh);
+
+        // Shani gets an extra trailing particle cloud along its arc tail
+        let trailPoints = null;
+        if (cfg.id === 'shani') {
+          const count = 48;
+          const pPos = new Float32Array(count * 3);
+          for (let i = 0; i < count; i++) {
+            const u = -0.5 - (i / count) * 0.65;
+            const th = u * cfg.arcSpan;
+            const rJitter = cfg.radius + (Math.random() - 0.5) * 0.42;
+            pPos[i * 3] = Math.cos(th) * rJitter;
+            pPos[i * 3 + 1] = (Math.random() - 0.5) * 0.32;
+            pPos[i * 3 + 2] = Math.sin(th) * rJitter;
+          }
+          const pGeo = new THREE.BufferGeometry();
+          pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+          trailPoints = new THREE.Points(
+            pGeo,
+            new THREE.PointsMaterial({ color: 0xc4b5fd, size: 0.14, transparent: true, opacity: 0.78 })
+          );
+          pivot.add(trailPoints);
+        }
+
+        return {
+          ...cfg,
+          orbitPlane,
+          pivot,
+          mesh,
+          trailPoints,
+          angle: cfg.initialAngle,
+          charge: 0.25,
+          liveWorldPos: new THREE.Vector3(),
+        };
+      });
+
+      // =========================================================================
+      // 9. PROJECTED 3D SPATIAL LABELS
+      // =========================================================================
+      const spatialOverlay = document.getElementById('spatialOverlay');
+      const floatingLabels = [];
+
+      function registerLabel(text, styleClass, initialPos = new THREE.Vector3()) {
+        const el = document.createElement('div');
+        el.className = `node-label ${styleClass}`;
+        el.textContent = text;
+        spatialOverlay.appendChild(el);
+        const obj = { el, pos: initialPos.clone() };
+        floatingLabels.push(obj);
+        return obj;
+      }
+
+      const prithwiLabel = registerLabel(
+        'PRITHWI',
+        'border border-emerald-400/50 bg-slate-950/80 text-emerald-200',
+        new THREE.Vector3(0, 1.9, 0)
+      );
+      const suryaLabel = registerLabel(
+        'SŪRYA',
+        'border border-amber-400/60 bg-amber-950/80 text-amber-200'
+      );
+      const chandraLabel = registerLabel(
+        'CHANDRA',
+        'border border-slate-300/60 bg-slate-900/85 text-white'
+      );
+      const nakshatraLabel = registerLabel(
+        'NAKṢATRA GRID (27)',
+        'border border-cyan-400/45 bg-slate-950/75 text-cyan-200',
+        new THREE.Vector3(0, 0.3, RADII.nakshatraOuter)
+      );
+
+      const grahaLabels = {};
+      grahaEntities.forEach((g) => {
+        const colorMap = {
+          budha: 'border-green-400/60 bg-green-950/80 text-green-200',
+          mangala: 'border-rose-400/60 bg-rose-950/80 text-rose-200',
+          brihaspati: 'border-yellow-400/60 bg-yellow-950/80 text-yellow-200',
+          shukra: 'border-sky-400/60 bg-sky-950/80 text-sky-200',
+          shani: 'border-violet-400/60 bg-violet-950/80 text-violet-200',
+        };
+        grahaLabels[g.id] = registerLabel(g.label, `border ${colorMap[g.id]}`);
+      });
+
+      const projVec = new THREE.Vector3();
+      function updateSpatialLabels() {
+        if (!state.visLabels) {
+          floatingLabels.forEach((l) => (l.el.style.opacity = '0'));
+          return;
+        }
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+
+        floatingLabels.forEach((item) => {
+          projVec.copy(item.pos).project(camera);
+          if (projVec.z > 1) {
+            item.el.style.opacity = '0';
+            return;
+          }
+          const x = (projVec.x * 0.5 + 0.5) * w;
+          const y = (-projVec.y * 0.5 + 0.5) * h;
+          const inside = x > 20 && x < w - 20 && y > 20 && y < h - 20;
+          item.el.style.left = `${x.toFixed(1)}px`;
+          item.el.style.top = `${y.toFixed(1)}px`;
+          item.el.style.opacity = inside ? '0.92' : '0';
+        });
+      }
+
+      // =========================================================================
+      // 10. RAYCASTING (CLICK TO INSPECT ANY COMPONENT OR NAKṢATRA CELL)
+      // =========================================================================
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+      let pointerDownPos = { x: 0, y: 0 };
+
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        pointerDownPos = { x: e.clientX, y: e.clientY };
+      });
+
+      renderer.domElement.addEventListener('pointerup', (e) => {
+        const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (moveDist > 6) return; // Ignore orbit drags
+
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        if (hits.length > 0) {
+          const hitData = hits[0].object.userData;
+          if (hitData && hitData.inspectId) {
+            state.selectedId = hitData.inspectId;
+            if (hitData.inspectId === 'nakshatra' && typeof hitData.cellIndex === 'number') {
+              state.selectedNakshatraIdx = hitData.cellIndex;
+            }
+            syncInspectorPills();
+          }
+        }
+      });
+
+      // =========================================================================
+      // 11. HUD CONTROLS, TELEMETRY & INSPECTOR SYNC
+      // =========================================================================
+      const dom = {
+        simSpeedSlider: document.getElementById('simSpeedSlider'),
+        suryaIntensitySlider: document.getElementById('suryaIntensitySlider'),
+        chandraIntervalSlider: document.getElementById('chandraIntervalSlider'),
+        simSpeedVal: document.getElementById('simSpeedVal'),
+        suryaIntensityVal: document.getElementById('suryaIntensityVal'),
+        chandraIntervalVal: document.getElementById('chandraIntervalVal'),
+        playPauseBtn: document.getElementById('playPauseBtn'),
+        resetSimBtn: document.getElementById('resetSimBtn'),
+        resetViewBtn: document.getElementById('resetViewBtn'),
+        hudToggleBtn: document.getElementById('hudToggleBtn'),
+        hudPanel: document.getElementById('hudPanel'),
+
+        visSuryaWaves: document.getElementById('visSuryaWaves'),
+        visChandra: document.getElementById('visChandra'),
+        visNakshatra: document.getElementById('visNakshatra'),
+        visGrahas: document.getElementById('visGrahas'),
+        visLabels: document.getElementById('visLabels'),
+
+        inspName: document.getElementById('inspName'),
+        inspAngle: document.getElementById('inspAngle'),
+        inspChargePct: document.getElementById('inspChargePct'),
+        inspChargeBar: document.getElementById('inspChargeBar'),
+        inspRole: document.getElementById('inspRole'),
+        inspOutput: document.getElementById('inspOutput'),
+      };
+
+      function syncInspectorPills() {
+        document.querySelectorAll('.comp-pill').forEach((pill) => {
+          const active = pill.dataset.selectId === state.selectedId;
+          pill.classList.toggle('border-sky-400', active);
+          pill.classList.toggle('bg-sky-500/25', active);
+          if (pill.dataset.selectId === 'nakshatra') {
+            pill.textContent = `Nakṣatra #${state.selectedNakshatraIdx + 1}`;
+          }
+        });
+      }
+
+      function updateInspectorReadout() {
+        const id = state.selectedId;
+        let title = '';
+        let angleDeg = 0;
+        let chargePct = 0;
+        let barColor = 'bg-emerald-400';
+        let titleColor = 'text-emerald-300';
+        let role = '';
+        let output = '';
+
+        if (id === 'prithwi') {
+          title = 'PRITHWI (CENTRAL RESONANT CORE)';
+          angleDeg = 0;
+          chargePct = Math.round(prithwiEnergyAccumulator * 100);
+          barColor = 'bg-emerald-400';
+          titleColor = 'text-emerald-300';
+          role = 'Stationary glowing emerald core at (0,0,0) anchoring the concentric field-vector system.';
+          output = 'Reacts dynamically with surface harmonic ripples and corona pulses upon receiving inward flux.';
+        } else if (id === 'surya') {
+          title = 'SŪRYA (PRIMARY WAVE EMITTER)';
+          angleDeg = Math.round((normalizeAngle(suryaAngle) * 180) / Math.PI);
+          chargePct = Math.min(100, Math.round((state.suryaIntensity / 180) * 100));
+          barColor = 'bg-amber-400';
+          titleColor = 'text-amber-300';
+          role = 'Revolving fiery yellow arc emitting outward-propagating radial wave fronts across all outer orbits.';
+          output = 'Charges Chandra, all 27 Nakṣatra cells, and the 5 outer Graha arcs upon physical wave-front arrival.';
+        } else if (id === 'chandra') {
+          title = 'CHANDRA (COSMIC CAPACITOR)';
+          angleDeg = Math.round((normalizeAngle(chandraState.angle) * 180) / Math.PI);
+          chargePct = Math.round(chandraState.charge * 100);
+          barColor = 'bg-slate-100';
+          titleColor = 'text-slate-100';
+          role = 'Luminous white orbiting arc accumulating charge whenever Sūrya’s wave fronts sweep across its sector.';
+          output = `At ${state.chandraThreshold}% charge threshold, discharges luminous white output flux inward onto Prithwi.`;
+        } else if (id === 'nakshatra') {
+          const cell = nakshatraCells[state.selectedNakshatraIdx] || nakshatraCells[0];
+          title = `NAKṢATRA #${cell.index + 1}: ${cell.name.toUpperCase()}`;
+          angleDeg = Math.round((normalizeAngle(cell.midAngle) * 180) / Math.PI);
+          chargePct = Math.round(cell.charge * 100);
+          barColor = 'bg-cyan-300';
+          titleColor = 'text-cyan-300';
+          role = `Stationary stator cell (modulator factor ${cell.freqShift.toFixed(2)}×) transforming passing Sūrya waves.`;
+          output = 'Emits a continuous pale inward laser ray onto Prithwi scaled by its live Sūrya-induced charge.';
+        } else {
+          const g = grahaEntities.find((item) => item.id === id) || grahaEntities[0];
+          title = `${g.label} (OUTER GRAHA MODULATOR)`;
+          angleDeg = Math.round((normalizeAngle(g.angle) * 180) / Math.PI);
+          chargePct = Math.round(g.charge * 100);
+          role = g.roleDesc;
+          output = g.outputDesc;
+
+          const styleMap = {
+            budha: ['bg-green-400', 'text-green-300'],
+            mangala: ['bg-rose-500', 'text-rose-300'],
+            brihaspati: ['bg-yellow-300', 'text-yellow-300'],
+            shukra: ['bg-sky-400', 'text-sky-300'],
+            shani: ['bg-violet-400', 'text-violet-300'],
+          };
+          [barColor, titleColor] = styleMap[g.id] || ['bg-sky-400', 'text-sky-300'];
+        }
+
+        dom.inspName.textContent = title;
+        dom.inspName.className = `font-mono text-xs font-bold ${titleColor}`;
+        dom.inspAngle.textContent = `${angleDeg}°`;
+        dom.inspChargePct.textContent = `${chargePct}%`;
+        dom.inspChargeBar.style.width = `${chargePct}%`;
+        dom.inspChargeBar.className = `h-full rounded-full transition-all duration-100 ${barColor}`;
+        dom.inspRole.textContent = role;
+        dom.inspOutput.textContent = output;
+      }
+
+      // Bind UI controls
+      dom.simSpeedSlider.addEventListener('input', (e) => {
+        state.simSpeed = Number(e.target.value);
+        dom.simSpeedVal.textContent = `${state.simSpeed.toFixed(2)}×`;
+      });
+
+      dom.suryaIntensitySlider.addEventListener('input', (e) => {
+        state.suryaIntensity = Number(e.target.value);
+        dom.suryaIntensityVal.textContent = `${state.suryaIntensity}%`;
+        suryaUniforms.uIntensity.value = state.suryaIntensity / 100;
+      });
+
+      dom.chandraIntervalSlider.addEventListener('input', (e) => {
+        state.chandraThreshold = Number(e.target.value);
+        dom.chandraIntervalVal.textContent = `${state.chandraThreshold}%`;
+      });
+
+      dom.playPauseBtn.addEventListener('click', () => {
+        state.isRunning = !state.isRunning;
+        dom.playPauseBtn.textContent = state.isRunning ? 'Pause' : 'Resume';
+      });
+
+      dom.resetSimBtn.addEventListener('click', () => {
+        state.simSpeed = DEFAULTS.simSpeed;
+        state.suryaIntensity = DEFAULTS.suryaIntensity;
+        state.chandraThreshold = DEFAULTS.chandraThreshold;
+
+        dom.simSpeedSlider.value = String(DEFAULTS.simSpeed);
+        dom.suryaIntensitySlider.value = String(DEFAULTS.suryaIntensity);
+        dom.chandraIntervalSlider.value = String(DEFAULTS.chandraThreshold);
+
+        dom.simSpeedVal.textContent = '1.00×';
+        dom.suryaIntensityVal.textContent = '100%';
+        dom.chandraIntervalVal.textContent = '75%';
+        suryaUniforms.uIntensity.value = 1.0;
+      });
+
+      document.querySelectorAll('.view-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyCameraPreset(btn.dataset.view));
+      });
+
+      dom.resetViewBtn.addEventListener('click', () => applyCameraPreset('oblique'));
+
+      document.querySelectorAll('.comp-pill').forEach((pill) => {
+        pill.addEventListener('click', () => {
+          state.selectedId = pill.dataset.selectId;
+          syncInspectorPills();
+          updateInspectorReadout();
+        });
+      });
+
+      dom.visSuryaWaves.addEventListener('change', (e) => {
+        state.visSuryaWaves = e.target.checked;
+        waveFrontGroup.visible = state.visSuryaWaves;
+      });
+
+      dom.visChandra.addEventListener('change', (e) => {
+        state.visChandra = e.target.checked;
+        chandraPivot.visible = state.visChandra;
+      });
+
+      dom.visNakshatra.addEventListener('change', (e) => {
+        state.visNakshatra = e.target.checked;
+        nakshatraGroup.visible = state.visNakshatra;
+      });
+
+      dom.visGrahas.addEventListener('change', (e) => {
+        state.visGrahas = e.target.checked;
+        grahasGroup.visible = state.visGrahas;
+      });
+
+      dom.visLabels.addEventListener('change', (e) => {
+        state.visLabels = e.target.checked;
+      });
+
+      let hudOpen = true;
+      dom.hudToggleBtn.addEventListener('click', () => {
+        hudOpen = !hudOpen;
+        dom.hudPanel.style.transform = hudOpen ? 'translateX(0)' : 'translateX(112%)';
+        dom.hudToggleBtn.setAttribute('aria-expanded', String(hudOpen));
+      });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // =========================================================================
+      // 12. MAIN SIMULATION & RENDER LOOP
+      // =========================================================================
+      const tmpWorldPos = new THREE.Vector3();
+      const tmpLocalOrigin = new THREE.Vector3();
+      let lastFrameTime = performance.now();
+
+      // Emit an initial wave immediately so the system is alive on load
+      emitSuryaWaveFront();
+
+      function animate(now) {
+        window.requestAnimationFrame(animate);
+
+        const rawDt = Math.min(0.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        const dt = state.isRunning ? rawDt * state.simSpeed : 0;
+
+        if (dt > 0) {
+          state.simTime += dt;
+
+          // 1. Update Prithwi Core shader & impact pulse decay
+          prithwiUniforms.uTime.value = state.simTime;
+          prithwiUniforms.uImpactPulse.value = Math.max(0, prithwiUniforms.uImpactPulse.value - dt * 1.9);
+          prithwiEnergyAccumulator = Math.max(0.45, prithwiEnergyAccumulator - dt * 0.04);
+          prithwiUniforms.uChargeLevel.value = prithwiEnergyAccumulator;
+          prithwiCorona.scale.setScalar(1.0 + 0.06 * Math.sin(state.simTime * 3.0) + prithwiUniforms.uImpactPulse.value * 0.12);
+
+          impactRings.forEach((ring) => {
+            if (ring.life > 0) {
+              ring.life = Math.max(0, ring.life - dt);
+              const t = 1 - ring.life / ring.maxLife;
+              ring.mesh.scale.setScalar(1.0 + t * 1.45);
+              ring.mesh.material.opacity = (1 - t) * 0.72;
+            }
+          });
+
+          // 2. Revolve Surya Arc & emit outward wave fronts
+          suryaUniforms.uTime.value = state.simTime;
+          suryaAngle = normalizeAngle(suryaAngle + dt * 1.18);
+          suryaPivot.rotation.y = -suryaAngle;
+
+          suryaHeadMesh.getWorldPosition(tmpWorldPos);
+          suryaPointLight.position.copy(tmpWorldPos);
+          suryaLabel.pos.copy(tmpWorldPos).add(new THREE.Vector3(0, 0.7, 0));
+
+          waveEmitTimer += dt;
+          const emitPeriod = Math.max(0.55, 1.15 - (state.suryaIntensity / 180) * 0.45);
+          if (waveEmitTimer >= emitPeriod) {
+            waveEmitTimer = 0;
+            emitSuryaWaveFront();
+          }
+
+          // 3. Revolve Chandra Arc (passive decay until Surya wave arrives)
+          chandraState.angle = normalizeAngle(chandraState.angle + dt * chandraState.angularSpeed);
+          chandraPivot.rotation.y = -chandraState.angle;
+          chandraState.charge = Math.max(0.08, chandraState.charge - dt * 0.075);
+          chandraState.flashTimer = Math.max(0, chandraState.flashTimer - dt * 2.5);
+
+          chandraMat.emissiveIntensity = 0.35 + chandraState.charge * 1.35 + chandraState.flashTimer * 1.2;
+          chandraArcMesh.getWorldPosition(tmpWorldPos);
+          chandraLabel.pos.set(
+            Math.cos(chandraState.angle) * RADII.chandra,
+            0.55,
+            Math.sin(chandraState.angle) * RADII.chandra
+          );
+          chandraLabel.pos.applyMatrix4(enginePlane.matrixWorld);
+
+          // 4. Advance Surya Outward Wave Fronts & Trigger Consistent Charging on Arrival
+          for (let i = activeWaveFronts.length - 1; i >= 0; i--) {
+            const wf = activeWaveFronts[i];
+            wf.prevR = wf.r;
+            wf.r += wf.speed * dt;
+            wf.mesh.scale.set(wf.r, 1.0, wf.r);
+
+            const lifeFrac = (wf.r - RADII.surya) / (RADII.maxWave - RADII.surya);
+            wf.mesh.material.opacity = Math.max(0, (1 - Math.pow(lifeFrac, 1.4)) * 0.85);
+
+            // A) Check if wave front crosses Chandra's radius & angular sector
+            if (!wf.chargedTargets.has('chandra') && wf.prevR <= RADII.chandra && wf.r >= RADII.chandra) {
+              if (angularDistance(wf.angle, chandraState.angle) < 1.15) {
+                wf.chargedTargets.add('chandra');
+                chandraState.charge = Math.min(1.0, chandraState.charge + 0.28 * wf.strength);
+                chandraState.flashTimer = 0.6;
+              }
+            }
+
+            // B) Check if wave front crosses stationary Nakshatra grid ring
+            const nakMidR = (RADII.nakshatraInner + RADII.nakshatraOuter) * 0.5;
+            if (!wf.chargedTargets.has('nakshatra') && wf.prevR <= nakMidR && wf.r >= nakMidR) {
+              wf.chargedTargets.add('nakshatra');
+              let avgMod = 1.0;
+              let hitCount = 0;
+              nakshatraCells.forEach((cell) => {
+                if (angularDistance(wf.angle, cell.midAngle) < 0.92) {
+                  cell.charge = Math.min(1.0, cell.charge + 0.34 * wf.strength);
+                  avgMod += cell.freqShift;
+                  hitCount++;
+                }
+              });
+              // Nakshatra cells transform/modulate the passing wave's frequency & harmonic tint
+              if (hitCount > 0) {
+                wf.frequencyMod = avgMod / (hitCount + 1);
+                wf.mesh.material.color.setHex(0x67e8f9);
+              }
+            }
+
+            // C) Check if wave front crosses each of the 5 outer Graha orbits
+            grahaEntities.forEach((g) => {
+              if (!wf.chargedTargets.has(g.id) && wf.prevR <= g.radius && wf.r >= g.radius) {
+                if (angularDistance(wf.angle, g.angle) < 1.12) {
+                  wf.chargedTargets.add(g.id);
+                  g.charge = Math.min(1.0, g.charge + 0.32 * wf.strength * wf.frequencyMod);
+                }
+              }
+            });
+
+            if (wf.r >= RADII.maxWave) {
+              wf.active = false;
+              wf.mesh.material.opacity = 0;
+              activeWaveFronts.splice(i, 1);
+            }
+          }
+
+          // 5. Chandra Discharge Threshold Check (Discharges from Chandra's CURRENT live position onto Prithwi)
+          const thresholdNorm = state.chandraThreshold / 100;
+          if (chandraState.charge >= thresholdNorm) {
+            tmpLocalOrigin.set(
+              Math.cos(chandraState.angle) * RADII.chandra,
+              0.08,
+              Math.sin(chandraState.angle) * RADII.chandra
+            );
+            spawnInwardDischarge(tmpLocalOrigin, 0xffffff, 'straight', chandraState.charge, 2.1);
+            chandraState.charge = 0.14;
+            chandraState.flashTimer = 1.0;
+          }
+
+          // 6. Update Stationary 27 Nakshatra Cells & Continuous Pale Inward Laser Rays
+          nakshatraCells.forEach((cell) => {
+            cell.charge = Math.max(0.06, cell.charge - dt * 0.14);
+            const isSelected = state.selectedId === 'nakshatra' && state.selectedNakshatraIdx === cell.index;
+            cell.mesh.material.opacity = 0.08 + cell.charge * 0.56 + (isSelected ? 0.25 : 0);
+            cell.laserLine.material.opacity = Math.min(0.75, 0.03 + Math.pow(cell.charge, 1.3) * 0.58);
+          });
+
+          // 7. Update 5 Outer Grahas & Discharge from Current Live Positions onto Prithwi
+          grahaEntities.forEach((g) => {
+            g.angle = normalizeAngle(g.angle + dt * g.angularSpeed);
+            g.pivot.rotation.y = -g.angle;
+            g.charge = Math.max(0.10, g.charge - dt * 0.065);
+
+            if (g.mesh.material && typeof g.mesh.material.emissiveIntensity === 'number') {
+              g.mesh.material.emissiveIntensity = 0.45 + g.charge * 1.15;
+            }
+
+            // Compute live position in enginePlane local coordinates for consistent discharge origin
+            tmpLocalOrigin.set(Math.cos(g.angle) * g.radius, 0, Math.sin(g.angle) * g.radius);
+            tmpLocalOrigin.applyEuler(g.orbitPlane.rotation);
+
+            // Update floating 3D label world position
+            g.liveWorldPos.copy(tmpLocalOrigin).applyMatrix4(enginePlane.matrixWorld);
+            grahaLabels[g.id].pos.copy(g.liveWorldPos).add(new THREE.Vector3(0, 0.55, 0));
+
+            // Discharge when charged above Graha's threshold
+            if (g.charge >= g.dischargeThreshold) {
+              const speedMap = {
+                budha: 2.35,
+                mangala: 2.55,
+                brihaspati: 1.75,
+                shukra: 1.95,
+                shani: 1.40,
+              };
+              spawnInwardDischarge(
+                tmpLocalOrigin,
+                g.colorHex,
+                g.dischargeStyle,
+                g.charge,
+                speedMap[g.id] || 1.9
+              );
+              g.charge = 0.16;
+            }
+          });
+
+          // 8. Animate Inward Discharge Streams Toward Prithwi (0,0,0)
+          dischargePool.forEach((d) => {
+            if (!d.active) return;
+            d.progress += dt * d.speed;
+
+            if (d.progress >= 1.0) {
+              d.active = false;
+              d.line.material.opacity = 0;
+              d.head.material.opacity = 0;
+              triggerPrithwiImpact(d.colorHex, d.strength);
+              return;
+            }
+
+            const posAttr = d.line.geometry.attributes.position;
+            const segCount = posAttr.count - 1;
+            const headU = d.progress;
+            const tailU = Math.max(0, d.progress - 0.34);
+
+            // Perpendicular basis for oscillatory / helical / broad wave streams
+            const dir = d.origin.clone().normalize();
+            const perp = new THREE.Vector3(-dir.z, 0, dir.x);
+            const up = new THREE.Vector3(0, 1, 0);
+
+            for (let s = 0; s <= segCount; s++) {
+              const frac = s / segCount;
+              const u = tailU + (headU - tailU) * frac;
+              const basePt = new THREE.Vector3().lerpVectors(d.origin, new THREE.Vector3(0, 0, 0), u);
+
+              if (d.style === 'oscillatory') {
+                // Budha: rapid high-frequency carrier ripple
+                const wave = Math.sin(u * 42.0 - state.simTime * 18.0) * 0.24 * (1 - u);
+                basePt.addScaledVector(perp, wave);
+              } else if (d.style === 'helical') {
+                // Shukra: 3D torsional spiral braid
+                const twist = u * 26.0 - state.simTime * 12.0;
+                const rad = 0.28 * (1 - u * 0.65);
+                basePt.addScaledVector(perp, Math.cos(twist) * rad);
+                basePt.addScaledVector(up, Math.sin(twist) * rad);
+              } else if (d.style === 'broad') {
+                // Brihaspati: wide harmonic wave arc
+                const swell = Math.sin(u * 14.0) * 0.34 * (1 - u);
+                basePt.addScaledVector(perp, swell);
+              } else if (d.style === 'damped') {
+                // Shani: slow long-wavelength damped oscillation
+                const slow = Math.sin(u * 10.0 - state.simTime * 5.0) * 0.22 * (1 - u);
+                basePt.addScaledVector(up, slow);
+              }
+
+              posAttr.setXYZ(s, basePt.x, basePt.y, basePt.z);
+
+              if (s === segCount) {
+                d.head.position.copy(basePt);
+              }
+            }
+
+            posAttr.needsUpdate = true;
+          });
+        }
+
+        // Smooth Camera Preset Transition
+        if (camTween.active) {
+          camera.position.lerp(camTween.pos, 0.085);
+          if (controls) controls.target.lerp(camTween.target, 0.085);
+          if (camera.position.distanceTo(camTween.pos) < 0.08) {
+            camera.position.copy(camTween.pos);
+            if (controls) controls.target.copy(camTween.target);
+            camTween.active = false;
+          }
+        }
+
+        if (controls) controls.update();
+        updateSpatialLabels();
+        updateInspectorReadout();
+        renderer.render(scene, camera);
+      }
+
+      syncInspectorPills();
+      updateInspectorReadout();
+      window.requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
