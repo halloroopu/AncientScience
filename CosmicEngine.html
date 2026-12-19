@@ -1,0 +1,3825 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Concentric Field-Vector Planetary Engine 3D Simulation</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    // Configure Tailwind dark mode and custom theme tokens for the simulation HUD
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            void: '#03060f',
+            hud: 'rgba(9, 14, 28, 0.86)',
+            hudCard: 'rgba(15, 23, 44, 0.80)',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #03060f;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    /* Fullscreen WebGL mount container */
+    #canvasMount {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Custom range sliders for engine telemetry controls */
+    input[type='range'].engine-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 9999px;
+      background: rgba(30, 41, 59, 0.95);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type='range'].engine-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 9999px;
+      background: var(--thumb, #38bdf8);
+      border: 2px solid #03060f;
+      box-shadow: 0 0 10px var(--glow, rgba(56, 189, 248, 0.5));
+      transition: transform 0.14s ease;
+    }
+
+    input[type='range'].engine-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    input[type='range'].engine-slider::-moz-range-thumb {
+      width: 15px;
+      height: 15px;
+      border-radius: 9999px;
+      background: var(--thumb, #38bdf8);
+      border: 2px solid #03060f;
+      box-shadow: 0 0 10px var(--glow, rgba(56, 189, 248, 0.5));
+    }
+
+    .hud-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .hud-scroll::-webkit-scrollbar-track {
+      background: rgba(5, 8, 18, 0.4);
+    }
+    .hud-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.4);
+      border-radius: 9999px;
+    }
+
+    /* Screen-space overlay for 3D-to-2D projected spatial labels */
+    #spatialOverlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 6;
+      overflow: hidden;
+    }
+
+    .node-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      backdrop-filter: blur(4px);
+      transition: opacity 0.15s ease;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- Fullscreen 3D WebGL Mount -->
+  <div id="canvasMount" aria-label="3D Concentric Field-Vector Planetary Engine Simulation"></div>
+
+  <!-- Projected 3D Labels Overlay -->
+  <div id="spatialOverlay" aria-hidden="true"></div>
+
+  <!-- WebGL / Script Error Fallback -->
+  <div id="errorModal" class="fixed inset-0 z-50 hidden flex-col items-center justify-center bg-void/95 p-6 text-center">
+    <div class="max-w-md rounded-2xl border border-rose-500/40 bg-slate-900 p-6 shadow-2xl">
+      <h2 class="text-base font-semibold text-rose-300">WebGL / Three.js Notice</h2>
+      <p id="errorText" class="mt-2 text-xs leading-relaxed text-slate-300">
+        Unable to initialize WebGL or load Three.js. Please ensure WebGL is enabled and reload.
+      </p>
+    </div>
+  </div>
+
+  <!-- Top-Left Camera Presets & Title Bar -->
+  <header
+    class="fixed left-3 top-3 z-20 flex max-w-[calc(100vw-1.5rem)] flex-col gap-2.5 rounded-2xl border border-slate-800/90 bg-hud p-3.5 shadow-2xl backdrop-blur-md sm:left-4 sm:top-4 sm:max-w-xl"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+          Cosmic Field-Vector Engine as per ancient text of Hinduism (for more info visit https://legendofbharatbarsha.home.blog/2020/12/13/cosmos/)
+        </span>
+      </div>
+      <span class="rounded-full border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 font-mono text-[10px] text-slate-300">
+        Hover/Click Body or Stator • Drag to Orbit
+      </span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Multi-View Camera Presets">
+      <button
+        type="button"
+        data-view="oblique"
+        class="view-btn rounded-xl border border-sky-400/60 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/30"
+      >
+        Oblique 3D View
+      </button>
+      <button
+        type="button"
+        data-view="top"
+        class="view-btn rounded-xl border border-slate-700/90 bg-slate-800/75 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-emerald-400/50 hover:text-emerald-200"
+      >
+        Top-Down Orbital View
+      </button>
+      <button
+        type="button"
+        data-view="side"
+        class="view-btn rounded-xl border border-slate-700/90 bg-slate-800/75 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-amber-400/50 hover:text-amber-200"
+      >
+        Low-Angle / Side-Tilt View
+      </button>
+      <button
+        id="resetViewBtn"
+        type="button"
+        class="rounded-xl border border-slate-700/90 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white"
+      >
+        Reset View
+      </button>
+    </div>
+  </header>
+
+  <!-- Mobile / Tablet Collapsible HUD Toggle -->
+  <button
+    id="hudToggleBtn"
+    type="button"
+    class="fixed right-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-hud px-3 py-2 text-xs font-semibold text-slate-200 shadow-xl backdrop-blur-md hover:border-sky-400/50 sm:right-4 sm:top-4 lg:hidden"
+    aria-expanded="true"
+  >
+    <span>Controls &amp; Inspector</span>
+  </button>
+
+  <!-- Right Collapsible Glassmorphism HUD Control & Inspector Drawer -->
+  <aside
+    id="hudPanel"
+    class="hud-scroll fixed bottom-3 right-3 top-36 z-20 flex w-[calc(100vw-1.5rem)] max-w-sm flex-col gap-3 overflow-y-auto rounded-2xl border border-slate-800/90 bg-hud p-3.5 shadow-2xl backdrop-blur-md transition-transform duration-200 sm:bottom-4 sm:right-4 sm:top-4"
+  >
+    <!-- Header + Play/Pause + Defaults -->
+    <div class="flex items-center justify-between gap-2 border-b border-slate-800/90 pb-2.5">
+      <div>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-200">
+          Engine &amp; Field Controls
+        </h2>
+        <p class="text-[11px] text-slate-400">Multi-Node Δφ Superposition &amp; Quantized Flux</p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button
+          id="playPauseBtn"
+          type="button"
+          class="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+        >
+          Pause
+        </button>
+        <button
+          id="resetSimBtn"
+          type="button"
+          class="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[11px] font-medium text-amber-200 hover:bg-amber-500/25"
+        >
+          Defaults
+        </button>
+      </div>
+    </div>
+
+    <!-- Core Sliders -->
+    <div class="space-y-2.5">
+      <!-- Simulation Speed -->
+      <div class="rounded-xl border border-slate-800/90 bg-hudCard p-2.5">
+        <div class="mb-1 flex items-center justify-between text-xs">
+          <label for="simSpeedSlider" class="font-semibold text-sky-300">Simulation Speed</label>
+          <span id="simSpeedVal" class="font-mono text-[11px] font-semibold text-sky-200">1.00×</span>
+        </div>
+        <input
+          id="simSpeedSlider"
+          type="range"
+          min="0.20"
+          max="2.50"
+          step="0.05"
+          value="1.00"
+          class="engine-slider"
+          style="--thumb: #38bdf8; --glow: rgba(56, 189, 248, 0.5);"
+        />
+      </div>
+
+      <!-- Surya Wave / Charge Intensity -->
+      <div class="rounded-xl border border-slate-800/90 bg-hudCard p-2.5">
+        <div class="mb-1 flex items-center justify-between text-xs">
+          <label for="suryaIntensitySlider" class="font-semibold text-amber-300">
+            Sūrya Wave / Charge Intensity
+          </label>
+          <span id="suryaIntensityVal" class="font-mono text-[11px] font-semibold text-amber-200">100%</span>
+        </div>
+        <input
+          id="suryaIntensitySlider"
+          type="range"
+          min="30"
+          max="180"
+          step="5"
+          value="100"
+          class="engine-slider"
+          style="--thumb: #f59e0b; --glow: rgba(245, 158, 11, 0.5);"
+        />
+      </div>
+
+      <!-- Chandra Discharge Threshold -->
+      <div class="rounded-xl border border-slate-800/90 bg-hudCard p-2.5">
+        <div class="mb-1 flex items-center justify-between text-xs">
+          <label for="chandraIntervalSlider" class="font-semibold text-slate-200">
+            Chandra Discharge Threshold
+          </label>
+          <span id="chandraIntervalVal" class="font-mono text-[11px] font-semibold text-slate-200">75%</span>
+        </div>
+        <input
+          id="chandraIntervalSlider"
+          type="range"
+          min="35"
+          max="100"
+          step="5"
+          value="75"
+          class="engine-slider"
+          style="--thumb: #f8fafc; --glow: rgba(248, 250, 252, 0.5);"
+        />
+      </div>
+
+      <!-- Phase Offset (Δφ) Control for Multi-Node Superposition -->
+      <div class="rounded-xl border border-cyan-500/35 bg-hudCard p-2.5">
+        <div class="mb-1 flex items-center justify-between text-xs">
+          <label for="phaseOffsetSlider" class="font-semibold text-cyan-300">
+            Phase Offset (Δφ)
+          </label>
+          <span id="phaseOffsetVal" class="font-mono text-[11px] font-semibold text-cyan-200">120°</span>
+        </div>
+        <input
+          id="phaseOffsetSlider"
+          type="range"
+          min="0"
+          max="360"
+          step="5"
+          value="120"
+          class="engine-slider"
+          style="--thumb: #22d3ee; --glow: rgba(34, 211, 238, 0.55);"
+        />
+        <div class="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-400">
+          <span>0° Constructive</span>
+          <span id="phaseStateLabel" class="text-cyan-300">Partial Interference</span>
+          <span>180° Nodal</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Layer Visibility Toggles -->
+    <div class="rounded-xl border border-slate-800/90 bg-hudCard p-2.5">
+      <div class="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Layer &amp; Flux Visibility
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-amber-500/40">
+          <input id="visSuryaWaves" type="checkbox" checked class="accent-amber-400" />
+          <span class="text-slate-200">Sūrya Waves</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-slate-400/40">
+          <input id="visChandra" type="checkbox" checked class="accent-slate-200" />
+          <span class="text-slate-200">Chandra Orbital</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-cyan-500/40">
+          <input id="visNakshatra" type="checkbox" checked class="accent-cyan-400" />
+          <span class="text-slate-200">Nakṣatra Grid</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-purple-500/40">
+          <input id="visGrahas" type="checkbox" checked class="accent-purple-400" />
+          <span class="text-slate-200">5 Graha Clouds</span>
+        </label>
+        <label class="col-span-2 flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-1.5 hover:border-emerald-500/40">
+          <input id="visLabels" type="checkbox" checked class="accent-emerald-400" />
+          <span class="text-slate-200">3D Floating Spatial Labels</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Nakṣatra Stator Harmonic Resonance Readout (Hover / Selection) -->
+    <div class="rounded-xl border border-cyan-500/35 bg-slate-950/85 p-2.5">
+      <div class="mb-1.5 flex items-center justify-between">
+        <span class="font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
+          Nakṣatra Stator Resonance
+        </span>
+        <span id="nakResModeBadge" class="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
+          SEL #1 • AŚVINĪ
+        </span>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 font-mono text-[10px]">
+        <div class="rounded-lg border border-slate-800/90 bg-slate-900/80 px-2 py-1.5">
+          <div class="text-slate-400">MODE RATIO</div>
+          <div id="nakResRatio" class="mt-0.5 text-xs font-semibold text-cyan-200">1.00×</div>
+        </div>
+        <div class="rounded-lg border border-slate-800/90 bg-slate-900/80 px-2 py-1.5">
+          <div class="text-slate-400">PHASE Δφ</div>
+          <div id="nakResDeltaPhi" class="mt-0.5 text-xs font-semibold text-amber-300">120°</div>
+        </div>
+        <div class="rounded-lg border border-slate-800/90 bg-slate-900/80 px-2 py-1.5">
+          <div class="text-slate-400">RESONANCE</div>
+          <div id="nakResFactor" class="mt-0.5 text-xs font-semibold text-emerald-300">0.64</div>
+        </div>
+      </div>
+      <div id="nakResDetail" class="mt-1.5 font-mono text-[10px] text-slate-300">
+        Hover any stator cell or select to inspect nodal &amp; antinode coupling.
+      </div>
+    </div>
+
+    <!-- Component Quick-Select & Live Inspector -->
+    <div class="rounded-xl border border-slate-800/90 bg-hudCard p-3">
+      <div class="mb-2 flex items-center justify-between">
+        <span class="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+          Component Telemetry Inspector
+        </span>
+        <span class="font-mono text-[10px] text-slate-400">Click 3D or Select</span>
+      </div>
+
+      <!-- Quick-Select Pills for all 9 Component Groups -->
+      <div class="mb-2.5 flex flex-wrap gap-1" role="group" aria-label="Select Component to Inspect">
+        <button type="button" data-select-id="prithwi" class="comp-pill rounded-md border border-emerald-400/70 bg-emerald-500/20 px-2 py-1 font-mono text-[10px] font-semibold text-emerald-200">Prithwi</button>
+        <button type="button" data-select-id="surya" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-amber-300 hover:border-amber-400/50">Sūrya</button>
+        <button type="button" data-select-id="chandra" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-slate-200 hover:border-slate-400/50">Chandra</button>
+        <button type="button" data-select-id="nakshatra" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-cyan-300 hover:border-cyan-400/50">Nakṣatra #1</button>
+        <button type="button" data-select-id="budha" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-green-300 hover:border-green-400/50">Budha</button>
+        <button type="button" data-select-id="mangala" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-rose-300 hover:border-rose-400/50">Maṅgala</button>
+        <button type="button" data-select-id="brihaspati" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-yellow-300 hover:border-yellow-400/50">Bṛhaspati</button>
+        <button type="button" data-select-id="shukra" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-sky-300 hover:border-sky-400/50">Śukra</button>
+        <button type="button" data-select-id="shani" class="comp-pill rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-mono text-[10px] font-medium text-violet-300 hover:border-violet-400/50">Śani</button>
+      </div>
+
+      <!-- Live Readout Card -->
+      <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3">
+        <div class="flex items-center justify-between gap-2">
+          <div id="inspName" class="font-mono text-xs font-bold text-emerald-300">PRITHWI (CENTRAL CORE)</div>
+          <span id="inspAngle" class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">0°</span>
+        </div>
+
+        <div class="mt-2">
+          <div class="mb-1 flex items-center justify-between font-mono text-[10px]">
+            <span class="text-slate-400">ACTIVE FIELD / HARMONIC ENERGY</span>
+            <span id="inspChargePct" class="font-semibold text-emerald-300">68%</span>
+          </div>
+          <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div id="inspChargeBar" class="h-full rounded-full bg-emerald-400 transition-all duration-100" style="width: 68%"></div>
+          </div>
+        </div>
+
+        <div class="mt-2.5 space-y-1.5 text-[11px] leading-relaxed">
+          <div>
+            <span class="font-mono text-[10px] font-semibold uppercase text-slate-400">Wave Role: </span>
+            <span id="inspRole" class="text-slate-200">Central resonant receiver &amp; standing-field anchor at (0,0,0).</span>
+          </div>
+          <div>
+            <span class="font-mono text-[10px] font-semibold uppercase text-slate-400">Output Flux: </span>
+            <span id="inspOutput" class="text-slate-300">Surface harmonic ripples &amp; corona pulses triggered on incoming flux impacts.</span>
+          </div>
+          <div id="inspQuantifiedFlux" class="rounded-lg border border-emerald-500/25 bg-emerald-950/25 px-2 py-1 font-mono text-[10px] text-emerald-200">
+            Harmonic Field Energy: 68.0% • Last E_transfer: +0.000 • Total: 0.000
+          </div>
+          <div id="inspPhaseTelemetry" class="rounded-lg border border-cyan-500/25 bg-slate-900/90 px-2 py-1 font-mono text-[10px] text-cyan-200">
+            ψ: +0.00 • φ: 0.0° • Δφ Align: 0.00
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom-Left Floating Crisp Legend -->
+  <footer
+    class="fixed bottom-3 left-3 z-20 hidden max-w-3xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-slate-800/90 bg-hud px-3.5 py-2 font-mono text-[10px] text-slate-300 shadow-xl backdrop-blur-md sm:bottom-4 sm:left-4 md:flex"
+  >
+    <span class="inline-flex items-center gap-1.5 text-emerald-300"><span class="h-2 w-2 rounded-full bg-emerald-400"></span>Prithwi (Core)</span>
+    <span class="inline-flex items-center gap-1.5 text-amber-300"><span class="h-2 w-2 rounded-full bg-amber-400"></span>Sūrya &amp; Δφ Wave Envelopes</span>
+    <span class="inline-flex items-center gap-1.5 text-slate-100"><span class="h-2 w-2 rounded-full bg-white"></span>Chandra (p-Lobe Cloud)</span>
+    <span class="inline-flex items-center gap-1.5 text-cyan-300"><span class="h-2 w-2 rounded-full bg-cyan-300"></span>27 Nakṣatras &amp; Polar Rig</span>
+    <span class="inline-flex items-center gap-1.5 text-green-300"><span class="h-2 w-2 rounded-full bg-green-400"></span>Budha (d-Lobe)</span>
+    <span class="inline-flex items-center gap-1.5 text-rose-300"><span class="h-2 w-2 rounded-full bg-rose-500"></span>Maṅgala (p-Lobe)</span>
+    <span class="inline-flex items-center gap-1.5 text-yellow-300"><span class="h-2 w-2 rounded-full bg-yellow-300"></span>Bṛhaspati (s-Lobe)</span>
+    <span class="inline-flex items-center gap-1.5 text-sky-300"><span class="h-2 w-2 rounded-full bg-sky-400"></span>Śukra (d-Lobe)</span>
+    <span class="inline-flex items-center gap-1.5 text-violet-300"><span class="h-2 w-2 rounded-full bg-violet-400"></span>Śani (p-Lobe Cloud)</span>
+  </footer>
+
+  <!-- Three.js r128 + OrbitControls via jsDelivr CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+    /**
+     * Concentric Field-Vector Planetary Engine 3D Simulation
+     * Complete self-contained single-file implementation featuring:
+     * - Multi-node Δφ interference & secondary-node phase/perturbation coupling
+     * - Prithwi volumetric harmonic core with expanding impact rings
+     * - Sūrya plasma arc with volumetric probability-envelope outgoing wave fronts
+     *   (multi-filament harmonic crests, soft depth-attenuated interference envelope,
+     *   and sparse probability-cloud shimmer points modulated by Δφ and node couplings)
+     * - Chandra and the five outer Grahas rendered as delocalized electron-cloud point
+     *   distributions & translucent s/p/d harmonic orbital probability lobes that morph
+     *   between angular harmonic modes during discrete excitation & relaxation flashes
+     * - Probability-density gradient & wave-interference fringe shading on orbital rings,
+     *   Nakṣatra rims, inward conduits, and traveling packets
+     * - Calm resting 27-cell Nakṣatra stator cells with azimuthal vernier ticks,
+     *   hover/selection resonance telemetry, sharp bursts, and rapid decay
+     * - Clean orbital plane without hazy interference/nodal plane meshes or cross-axis lines
+     * - Capped devicePixelRatio (1.5), high-performance WebGL, ~12 Hz HUD/label throttling,
+     *   and zero per-frame scratch allocations inside animate().
+     */
+    (function () {
+      const errorModal = document.getElementById('errorModal');
+      const errorText = document.getElementById('errorText');
+
+      function failGracefully(msg) {
+        errorText.textContent = msg;
+        errorModal.classList.remove('hidden');
+        errorModal.classList.add('flex');
+      }
+
+      if (typeof THREE === 'undefined') {
+        failGracefully('Three.js failed to load from jsDelivr CDN. Please verify your internet connection.');
+        return;
+      }
+
+      try {
+        const probe = document.createElement('canvas');
+        if (!(probe.getContext('webgl') || probe.getContext('experimental-webgl'))) {
+          failGracefully('WebGL is disabled or unsupported in this browser.');
+          return;
+        }
+      } catch (e) {
+        failGracefully('WebGL initialization error: ' + e.message);
+        return;
+      }
+
+      // =========================================================================
+      // 1. CONSTANTS & SIMULATION STATE
+      // =========================================================================
+      const NAKSHATRA_NAMES = [
+        'Aśvinī', 'Bharaṇī', 'Kṛttikā', 'Rohiṇī', 'Mṛgaśīrṣa', 'Ārdrā',
+        'Punarvasu', 'Puṣya', 'Āśleṣā', 'Maghā', 'Pūrvaphalgunī', 'Uttaraphalgunī',
+        'Hasta', 'Citrā', 'Svātī', 'Viśākhā', 'Anurādhā', 'Jyeṣṭhā',
+        'Mūla', 'Pūrvāṣāḍhā', 'Uttarāṣāḍhā', 'Śravaṇa', 'Dhaniṣṭhā', 'Śatabhiṣā',
+        'Pūrvabhādrapadā', 'Uttarabhadrapadā', 'Revatī'
+      ];
+
+      const RADII = {
+        prithwi: 1.55,
+        surya: 3.1,
+        chandra: 5.0,
+        nakshatraInner: 6.4,
+        nakshatraOuter: 8.6,
+        budha: 10.3,
+        mangala: 11.7,
+        brihaspati: 13.2,
+        shukra: 14.7,
+        shani: 16.3,
+        maxWave: 17.6,
+      };
+
+      const DEFAULTS = Object.freeze({
+        simSpeed: 1.0,
+        suryaIntensity: 100,
+        chandraThreshold: 75,
+        phaseOffsetDeg: 120,
+      });
+
+      const state = {
+        isRunning: true,
+        simSpeed: DEFAULTS.simSpeed,
+        suryaIntensity: DEFAULTS.suryaIntensity,
+        chandraThreshold: DEFAULTS.chandraThreshold,
+        phaseOffsetDeg: DEFAULTS.phaseOffsetDeg,
+        simTime: 0,
+        selectedId: 'prithwi',
+        selectedNakshatraIdx: 0,
+        hoveredNakshatraIdx: null,
+        lastQuantumDelta: 0,
+        cumulativeQuantumEnergy: 0,
+        visSuryaWaves: true,
+        visChandra: true,
+        visNakshatra: true,
+        visGrahas: true,
+        visLabels: true,
+      };
+
+      // =========================================================================
+      // 2. SCENE, RENDERER, CAMERA, ORBIT CONTROLS & LIGHTING
+      // =========================================================================
+      const mount = document.getElementById('canvasMount');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x03060f);
+      scene.fog = new THREE.FogExp2(0x03060f, 0.0105);
+
+      const camera = new THREE.PerspectiveCamera(
+        46,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        240
+      );
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      } catch (e) {
+        failGracefully('Failed to create WebGLRenderer: ' + e.message);
+        return;
+      }
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      mount.appendChild(renderer.domElement);
+
+      let controls = null;
+      if (typeof THREE.OrbitControls === 'function') {
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.065;
+        controls.minDistance = 7;
+        controls.maxDistance = 68;
+        controls.maxPolarAngle = Math.PI * 0.49;
+        controls.target.set(0, 0, 0);
+      }
+
+      const CAMERA_PRESETS = {
+        oblique: { pos: [0, 21.5, 25.5], target: [0, 0, 0] },
+        top: { pos: [0, 35.5, 0.01], target: [0, 0, 0] },
+        side: { pos: [0, 6.2, 29.0], target: [0, 0.4, 0] },
+      };
+
+      const camTween = {
+        active: false,
+        pos: new THREE.Vector3(...CAMERA_PRESETS.oblique.pos),
+        target: new THREE.Vector3(...CAMERA_PRESETS.oblique.target),
+      };
+
+      function applyCameraPreset(viewKey) {
+        const preset = CAMERA_PRESETS[viewKey] || CAMERA_PRESETS.oblique;
+        camTween.pos.set(...preset.pos);
+        camTween.target.set(...preset.target);
+        camTween.active = true;
+
+        document.querySelectorAll('.view-btn').forEach((btn) => {
+          const isMatch = btn.dataset.view === viewKey;
+          btn.classList.toggle('border-sky-400/60', isMatch);
+          btn.classList.toggle('bg-sky-500/20', isMatch);
+          btn.classList.toggle('text-sky-100', isMatch);
+          btn.classList.toggle('font-semibold', isMatch);
+          btn.classList.toggle('border-slate-700/90', !isMatch);
+          btn.classList.toggle('bg-slate-800/75', !isMatch);
+          btn.classList.toggle('text-slate-300', !isMatch);
+        });
+      }
+
+      camera.position.set(...CAMERA_PRESETS.oblique.pos);
+      if (controls) controls.update();
+
+      scene.add(new THREE.AmbientLight(0x94a3b8, 0.85));
+      const sunLight = new THREE.PointLight(0xffedd5, 2.4, 95, 1.2);
+      sunLight.position.set(0, 4.5, 0);
+      scene.add(sunLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.9);
+      rimLight.position.set(-18, 22, -16);
+      scene.add(rimLight);
+
+      // Subtle Deep-Space Starfield
+      (function buildStarfield() {
+        const count = 950;
+        const positions = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          const r = 46 + Math.random() * 68;
+          const theta = Math.random() * Math.PI * 2;
+          const phi = (Math.random() - 0.35) * Math.PI * 0.65;
+          positions[i * 3] = Math.cos(phi) * Math.cos(theta) * r;
+          positions[i * 3 + 1] = Math.sin(phi) * r + 6;
+          positions[i * 3 + 2] = Math.cos(phi) * Math.sin(theta) * r;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({
+          color: 0xcbd5e1,
+          size: 0.22,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+        });
+        scene.add(new THREE.Points(geo, mat));
+      })();
+
+      // =========================================================================
+      // 3. CLEAN ORBITAL ENGINE PLANE & MULTI-NODE Δφ FIELD EVALUATOR
+      // =========================================================================
+      const enginePlane = new THREE.Group();
+      scene.add(enginePlane);
+
+      const MAX_INTERFERENCE_NODES = 10;
+      const _fieldSampleNodePos = Array.from({ length: MAX_INTERFERENCE_NODES }, () => new THREE.Vector2(0, 0));
+      const _fieldSampleNodeAmp = new Float32Array(MAX_INTERFERENCE_NODES);
+      const _fieldSampleNodePhase = new Float32Array(MAX_INTERFERENCE_NODES);
+      const _fieldSampleNodePerturb = new Float32Array(MAX_INTERFERENCE_NODES);
+
+      /**
+       * Evaluates the coupled multi-source Δφ wave field ψ(x, z, t) across Sūrya,
+       * Chandra, Nakṣatra stator nodes, and outer Grahas without allocating memory.
+       */
+      function evaluateMultiNodeField(x, z, timeSec, deltaPhiRad, intensityScale) {
+        let psi = 0.0;
+        let coupledPerturbAccum = 0.0;
+        const k = 3.1;
+        const omega = 6.2;
+
+        for (let i = 0; i < MAX_INTERFERENCE_NODES; i++) {
+          const amp = _fieldSampleNodeAmp[i];
+          const perturb = _fieldSampleNodePerturb[i];
+          if (amp > 0.005 || perturb > 0.005) {
+            const np = _fieldSampleNodePos[i];
+            const dx = x - np.x;
+            const dz = z - np.y;
+            const d = Math.max(Math.hypot(dx, dz), 0.35);
+            const atten = Math.exp(-d * 0.14) / (1.0 + d * 0.22);
+            const sectorWeight = 0.72 + 0.28 * Math.cos(Math.atan2(dz, dx) * 3.0 - _fieldSampleNodePhase[i]);
+            const secondaryShift = perturb * 1.35 * Math.sin(d * 2.4 - timeSec * 4.5 + _fieldSampleNodePhase[i]);
+            const phaseShift = _fieldSampleNodePhase[i] + (i === 0 ? 0.0 : deltaPhiRad * 0.5) + secondaryShift;
+            const nodeCoupledGain = amp * (1.0 + perturb * 0.85);
+            psi += nodeCoupledGain * sectorWeight * atten * Math.cos(k * d - omega * timeSec + phaseShift);
+            coupledPerturbAccum += perturb * atten * Math.cos(k * 0.65 * d + phaseShift);
+          }
+        }
+
+        const r = Math.hypot(x, z);
+        const theta = Math.atan2(z, x);
+        const standingField =
+          Math.cos(k * 0.5 * r + deltaPhiRad * 0.5 + coupledPerturbAccum * 0.9) *
+          Math.cos(9.0 * theta - deltaPhiRad + coupledPerturbAccum * 1.4) *
+          Math.cos(omega * 0.45 * timeSec);
+
+        const totalPsi =
+          psi * 1.45 +
+          standingField * (0.45 + coupledPerturbAccum * 0.35) * Math.min(1.8, Math.max(0.2, intensityScale));
+        const localPhaseRad =
+          (k * r - omega * timeSec + deltaPhiRad * 0.5 + totalPsi * 0.65 + coupledPerturbAccum) % (Math.PI * 2);
+        const alignment = Math.cos(totalPsi * 1.2 + deltaPhiRad * 0.5);
+        return {
+          psi: totalPsi,
+          intensity: Math.min(1.0, Math.abs(totalPsi)),
+          phaseRad: localPhaseRad < 0 ? localPhaseRad + Math.PI * 2 : localPhaseRad,
+          alignment,
+          coupledPerturb: coupledPerturbAccum,
+        };
+      }
+
+      // Probability-density gradient & wave-interference fringe shading on concentric orbital rings
+      const orbitDensityUniforms = {
+        uTime: { value: 0 },
+        uDeltaPhi: { value: (120 * Math.PI) / 180 },
+        uIntensity: { value: 1.0 },
+      };
+
+      const orbitDensityMat = new THREE.ShaderMaterial({
+        uniforms: orbitDensityUniforms,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.NormalBlending,
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vLocalPos;
+          varying float vViewDist;
+          void main() {
+            vUv = uv;
+            vLocalPos = position;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vViewDist = -mvPos.z;
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uDeltaPhi;
+          uniform float uIntensity;
+          varying vec2 vUv;
+          varying vec3 vLocalPos;
+          varying float vViewDist;
+
+          void main() {
+            float radialNorm = abs(vUv.y - 0.5) * 2.0;
+            float smoothDensity = pow(clamp(1.0 - radialNorm, 0.0, 1.0), 2.35);
+
+            float r = length(vLocalPos.xz);
+            float theta = atan(vLocalPos.z, vLocalPos.x);
+            float waveA = cos(r * 3.1 - uTime * 5.6 + uDeltaPhi * 0.5);
+            float waveB = cos(theta * 9.0 - r * 1.6 + uTime * 3.8 - uDeltaPhi);
+            float interference = 0.5 + 0.5 * (waveA * 0.6 + waveB * 0.4);
+            float fringeMask = 0.58 + 0.42 * interference;
+
+            float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+            float depthAtten = clamp(1.0 - (vViewDist - 14.0) * 0.011, 0.35, 1.0) * (1.0 - fogFactor * 0.62);
+
+            vec3 baseShell = vec3(0.32, 0.45, 0.62);
+            vec3 antinodeTint = vec3(0.28, 0.82, 0.96);
+            vec3 col = mix(baseShell, antinodeTint, interference * 0.55);
+
+            float alpha = smoothDensity * fringeMask * depthAtten * (0.12 + 0.08 * clamp(uIntensity, 0.2, 1.6));
+            gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.34));
+          }
+        `,
+      });
+
+      [RADII.surya, RADII.chandra, RADII.budha, RADII.mangala, RADII.brihaspati, RADII.shukra, RADII.shani].forEach(
+        (r, idx) => {
+          const bandWidth = idx < 2 ? 0.34 : 0.26;
+          const ringGeo = new THREE.RingGeometry(r - bandWidth, r + bandWidth, 128, 4);
+          ringGeo.rotateX(-Math.PI / 2);
+          enginePlane.add(new THREE.Mesh(ringGeo, orbitDensityMat));
+        }
+      );
+
+      const polarRigGroup = new THREE.Group();
+      enginePlane.add(polarRigGroup);
+
+      (function buildPolarReferenceRig() {
+        const tickCount = 72;
+        const tickPts = [];
+        for (let i = 0; i < tickCount; i++) {
+          const ang = (i / tickCount) * Math.PI * 2;
+          const isMajor = i % 6 === 0;
+          const rStart = isMajor ? RADII.maxWave - 0.45 : RADII.maxWave - 0.22;
+          const rEnd = RADII.maxWave + 0.12;
+          tickPts.push(new THREE.Vector3(Math.cos(ang) * rStart, 0.01, Math.sin(ang) * rStart));
+          tickPts.push(new THREE.Vector3(Math.cos(ang) * rEnd, 0.01, Math.sin(ang) * rEnd));
+        }
+        const tickGeo = new THREE.BufferGeometry().setFromPoints(tickPts);
+        polarRigGroup.add(
+          new THREE.LineSegments(
+            tickGeo,
+            new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.36 })
+          )
+        );
+      })();
+
+      const clickableMeshes = [];
+
+      // =========================================================================
+      // 4. CENTER: PRITHWI (VOLUMETRIC HARMONIC CORE + EXPANDING IMPACT RINGS)
+      // =========================================================================
+      const prithwiGroup = new THREE.Group();
+      enginePlane.add(prithwiGroup);
+
+      const prithwiUniforms = {
+        uTime: { value: 0 },
+        uImpactPulse: { value: 0 },
+        uImpactColor: { value: new THREE.Color(0x34d399) },
+        uChargeLevel: { value: 0.68 },
+        uDeltaPhi: { value: (120 * Math.PI) / 180 },
+      };
+
+      const prithwiShaderMat = new THREE.ShaderMaterial({
+        uniforms: prithwiUniforms,
+        vertexShader: `
+          uniform float uTime;
+          uniform float uImpactPulse;
+          uniform float uDeltaPhi;
+          varying vec3 vNormal;
+          varying vec3 vViewPosition;
+          varying vec3 vLocalPos;
+          varying float vViewDist;
+
+          void main() {
+            vLocalPos = position;
+            vec3 pos = position;
+            float m1 = sin(pos.y * 11.0 - uTime * 9.5 + uDeltaPhi) * cos(pos.x * 10.0 + uTime * 7.8);
+            float m2 = cos((pos.x * 6.0 + pos.z * 6.0) - uTime * 6.4) * sin(pos.y * 8.0 + uDeltaPhi * 0.5);
+            float harmonicDisp = (m1 * 0.65 + m2 * 0.35) * (0.025 + 0.105 * uImpactPulse);
+            pos += normal * harmonicDisp;
+
+            vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewPosition = -mvPosition.xyz;
+            vViewDist = -mvPosition.z;
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uImpactPulse;
+          uniform vec3 uImpactColor;
+          uniform float uChargeLevel;
+          uniform float uDeltaPhi;
+
+          varying vec3 vNormal;
+          varying vec3 vViewPosition;
+          varying vec3 vLocalPos;
+          varying float vViewDist;
+
+          void main() {
+            vec3 normal = normalize(vNormal);
+            vec3 viewDir = normalize(vViewPosition);
+            float ndotv = max(dot(normal, viewDir), 0.0);
+            float fresnel = pow(1.0 - ndotv, 2.25);
+            float volFalloff = pow(ndotv, 0.58);
+
+            float latBand = 0.5 + 0.5 * sin(vLocalPos.y * 13.0 - uTime * 5.0 + uDeltaPhi);
+            float standingMode = 0.5 + 0.5 * cos(vLocalPos.x * 8.0 + uDeltaPhi) * sin(vLocalPos.z * 8.0 - uTime * 4.2);
+            float n1 = sin(vLocalPos.x * 5.2 + uTime * 1.6) * cos(vLocalPos.z * 5.2 - uTime * 1.3);
+            float veins = smoothstep(-0.15, 0.85, sin(vLocalPos.y * 6.8 + n1 * 2.8 + uTime * 2.2));
+
+            vec3 deepJade = vec3(0.02, 0.28, 0.19);
+            vec3 brightEmerald = vec3(0.14, 0.88, 0.56);
+            vec3 coreColor = mix(deepJade, brightEmerald, veins * (0.55 + 0.45 * uChargeLevel));
+            coreColor += vec3(0.08, 0.68, 0.56) * latBand * 0.25 * uChargeLevel;
+            coreColor += vec3(0.12, 0.86, 0.92) * standingMode * (0.12 + 0.28 * uImpactPulse);
+
+            coreColor *= (0.72 + 0.38 * volFalloff);
+            coreColor += vec3(0.25, 0.98, 0.70) * fresnel * (0.95 + 0.45 * uChargeLevel);
+            coreColor = mix(coreColor, uImpactColor, clamp(uImpactPulse * 0.72, 0.0, 0.82));
+
+            float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+            float depthAtten = clamp(1.0 - (vViewDist - 15.0) * 0.008, 0.55, 1.0) * (1.0 - fogFactor * 0.55);
+            gl_FragColor = vec4(coreColor * depthAtten, 1.0);
+          }
+        `,
+      });
+
+      const prithwiMesh = new THREE.Mesh(new THREE.SphereGeometry(RADII.prithwi, 48, 48), prithwiShaderMat);
+      prithwiMesh.userData = { inspectId: 'prithwi' };
+      prithwiGroup.add(prithwiMesh);
+      clickableMeshes.push(prithwiMesh);
+
+      const coronaUniforms = {
+        uTime: { value: 0 },
+        uImpactPulse: { value: 0 },
+        uChargeLevel: { value: 0.68 },
+        uColor: { value: new THREE.Color(0x10b981) },
+      };
+      const coronaMat = new THREE.ShaderMaterial({
+        uniforms: coronaUniforms,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.BackSide,
+        blending: THREE.NormalBlending,
+        vertexShader: `
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying float vViewDist;
+          void main() {
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewPos = -mvPos.xyz;
+            vViewDist = -mvPos.z;
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uImpactPulse;
+          uniform float uChargeLevel;
+          uniform vec3 uColor;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying float vViewDist;
+          void main() {
+            vec3 n = normalize(vNormal);
+            vec3 v = normalize(vViewPos);
+            float shellFalloff = pow(clamp(1.0 - abs(dot(n, v)), 0.0, 1.0), 1.85);
+            float harmonicBand = 0.75 + 0.25 * sin(n.y * 12.0 - uTime * 6.0);
+            float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+            float depthAtten = clamp(1.0 - (vViewDist - 14.0) * 0.01, 0.45, 1.0) * (1.0 - fogFactor * 0.6);
+            float alpha = shellFalloff * harmonicBand * depthAtten * (0.14 + 0.14 * uChargeLevel + 0.24 * uImpactPulse);
+            gl_FragColor = vec4(uColor * (1.0 + 0.6 * uImpactPulse), clamp(alpha, 0.0, 0.48));
+          }
+        `,
+      });
+      const prithwiCorona = new THREE.Mesh(new THREE.SphereGeometry(RADII.prithwi * 1.32, 32, 32), coronaMat);
+      prithwiGroup.add(prithwiCorona);
+
+      const impactRings = [];
+      for (let i = 0; i < 6; i++) {
+        const rGeo = new THREE.RingGeometry(RADII.prithwi * 1.02, RADII.prithwi * 1.11, 56);
+        rGeo.rotateX(-Math.PI / 2);
+        const rMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const rMesh = new THREE.Mesh(rGeo, rMat);
+        prithwiGroup.add(rMesh);
+        impactRings.push({ mesh: rMesh, life: 0, maxLife: 0.85 });
+      }
+
+      let prithwiEnergyAccumulator = 0.68;
+
+      function triggerPrithwiImpact(colorHex, strength, coherence = 0.85) {
+        const clamped = Math.min(1.5, Math.max(0.15, strength));
+        const deltaPhiRad = (state.phaseOffsetDeg * Math.PI) / 180;
+        const phaseAlignment = 0.5 + 0.5 * Math.cos(deltaPhiRad * 0.5);
+        const harmonicCoupling = 0.72 + 0.28 * Math.abs(Math.cos(deltaPhiRad));
+
+        const eTransfer =
+          clamped * (0.55 + 0.45 * coherence) * (0.65 + 0.35 * phaseAlignment) * harmonicCoupling * 0.12;
+
+        state.lastQuantumDelta = eTransfer;
+        state.cumulativeQuantumEnergy += eTransfer;
+        prithwiEnergyAccumulator = Math.min(1.0, Math.max(0.15, prithwiEnergyAccumulator + eTransfer));
+        prithwiUniforms.uChargeLevel.value = prithwiEnergyAccumulator;
+        coronaUniforms.uChargeLevel.value = prithwiEnergyAccumulator;
+        prithwiUniforms.uImpactPulse.value = Math.min(
+          1.85,
+          prithwiUniforms.uImpactPulse.value + clamped * (0.75 + 0.35 * eTransfer * 8.0)
+        );
+        coronaUniforms.uImpactPulse.value = prithwiUniforms.uImpactPulse.value;
+        prithwiUniforms.uImpactColor.value.setHex(colorHex);
+        coronaUniforms.uColor.value.setHex(colorHex);
+
+        const slot = impactRings.find((r) => r.life <= 0);
+        if (slot) {
+          slot.life = slot.maxLife;
+          slot.mesh.material.color.setHex(colorHex);
+          slot.mesh.scale.setScalar(1.0);
+        }
+      }
+
+      // =========================================================================
+      // SHARED GEOMETRY, ORBITAL PROBABILITY LOBES & ELECTRON CLOUD HELPERS
+      // =========================================================================
+      function normalizeAngle(rad) {
+        let a = rad % (Math.PI * 2);
+        if (a < 0) a += Math.PI * 2;
+        return a;
+      }
+
+      function angularDistance(a, b) {
+        const diff = Math.abs(normalizeAngle(a) - normalizeAngle(b));
+        return Math.min(diff, Math.PI * 2 - diff);
+      }
+
+      function createArcTubeGeometry(radius, arcSpanRad, tubeRadius, radialSegs = 40, tubularSegs = 12) {
+        const pts = [];
+        for (let i = 0; i <= radialSegs; i++) {
+          const t = (i / radialSegs - 0.5) * arcSpanRad;
+          pts.push(new THREE.Vector3(Math.cos(t) * radius, 0, Math.sin(t) * radius));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        return new THREE.TubeGeometry(curve, radialSegs, tubeRadius, tubularSegs, false);
+      }
+
+      function createTaperedArcTubeGeometry(
+        radius,
+        arcSpanRad,
+        maxTubeRadius,
+        radialSegs = 48,
+        tubularSegs = 14,
+        tailScale = 0.12,
+        headScale = 1.25,
+        exponent = 0.75
+      ) {
+        const pts = [];
+        for (let i = 0; i <= radialSegs; i++) {
+          const u = i / radialSegs;
+          const theta = (u - 0.5) * arcSpanRad;
+          pts.push(new THREE.Vector3(Math.cos(theta) * radius, 0, Math.sin(theta) * radius));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const geo = new THREE.TubeGeometry(curve, radialSegs, maxTubeRadius, tubularSegs, false);
+        const pos = geo.attributes.position;
+        const ringStride = tubularSegs + 1;
+
+        for (let i = 0; i <= radialSegs; i++) {
+          const u = i / radialSegs;
+          const taper = tailScale + (headScale - tailScale) * Math.pow(u, exponent);
+          const center = pts[i];
+          for (let j = 0; j < ringStride; j++) {
+            const idx = i * ringStride + j;
+            const vx = pos.getX(idx) - center.x;
+            const vy = pos.getY(idx) - center.y;
+            const vz = pos.getZ(idx) - center.z;
+            pos.setXYZ(idx, center.x + vx * taper, center.y + vy * taper, center.z + vz * taper);
+          }
+        }
+        pos.needsUpdate = true;
+        geo.computeVertexNormals();
+        return geo;
+      }
+
+      /**
+       * Creates a delocalized orbital probability-lobe shell (s / p / d harmonic density
+       * envelope) oriented along the orbital sector, densifying toward the active leading head
+       * (u -> 1) and feathering softly into quantum uncertainty at the edges.
+       */
+      function createOrbitalProbabilityLobeGeometry(
+        radius,
+        arcSpanRad,
+        lobeSpreadRad,
+        radialThickness,
+        verticalHeight,
+        orbitalType = 'p',
+        angularSegs = 64,
+        lobeSegs = 28
+      ) {
+        const positions = [];
+        const uvs = [];
+        const indices = [];
+
+        const mOrder = orbitalType === 'd' ? 4 : orbitalType === 'p' ? 2 : 1;
+
+        for (let i = 0; i <= angularSegs; i++) {
+          const u = i / angularSegs;
+          const sectorWeight = Math.pow(u, 0.68);
+          const thetaBase = (u - 0.5) * arcSpanRad;
+
+          for (let j = 0; j <= lobeSegs; j++) {
+            const v = j / lobeSegs;
+            const s = (v - 0.5) * 2.0;
+            const lobeWave =
+              orbitalType === 's'
+                ? 0.88 + 0.12 * Math.cos(s * Math.PI * 0.5)
+                : Math.pow(Math.abs(Math.cos(s * Math.PI * 0.5 * mOrder)), orbitalType === 'd' ? 0.85 : 0.72);
+            const gaussianBell = Math.exp(-s * s * 2.35);
+            const env = (0.18 + 0.82 * sectorWeight) * (0.28 + 0.72 * lobeWave * gaussianBell);
+
+            const theta = thetaBase + s * lobeSpreadRad * (0.35 + 0.65 * sectorWeight);
+            const rOffset = Math.sin(s * Math.PI) * radialThickness * env;
+            const yOffset = Math.cos(v * Math.PI * 2.0) * verticalHeight * env;
+
+            const rFinal = radius + rOffset;
+            positions.push(
+              Math.cos(theta) * rFinal,
+              yOffset,
+              Math.sin(theta) * rFinal
+            );
+            uvs.push(u, v);
+          }
+        }
+
+        const stride = lobeSegs + 1;
+        for (let i = 0; i < angularSegs; i++) {
+          for (let j = 0; j < lobeSegs; j++) {
+            const a = i * stride + j;
+            const b = (i + 1) * stride + j;
+            const c = (i + 1) * stride + (j + 1);
+            const d = i * stride + (j + 1);
+            indices.push(a, b, d);
+            indices.push(b, c, d);
+          }
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        return geo;
+      }
+
+      /**
+       * Creates a shader material for orbital lobes supporting high-charge chromatic shifts,
+       * discrete excitation/relaxation flashes, and multi-lobe harmonic orbital reconfiguration.
+       */
+      function createOrbitalLobeShaderMaterial(coreHex, fringeHex, orbitalType = 'p', baseAlpha = 0.34) {
+        const groundHarmonic = orbitalType === 's' ? 1.0 : orbitalType === 'p' ? 2.0 : 3.0;
+        const excitedHarmonic = orbitalType === 's' ? 3.0 : orbitalType === 'p' ? 4.0 : 6.0;
+        return new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uCharge: { value: 0.35 },
+            uTempShift: { value: 0.0 },
+            uExciteFlash: { value: 0.0 },
+            uRelaxFlash: { value: 0.0 },
+            uCoreColor: { value: new THREE.Color(coreHex) },
+            uFringeColor: { value: new THREE.Color(fringeHex) },
+            uBaseAlpha: { value: baseAlpha },
+            uGroundHarmonic: { value: groundHarmonic },
+            uExcitedHarmonic: { value: excitedHarmonic },
+          },
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.NormalBlending,
+          vertexShader: `
+            uniform float uTime;
+            uniform float uCharge;
+            uniform float uExciteFlash;
+            uniform float uRelaxFlash;
+            uniform float uGroundHarmonic;
+            uniform float uExcitedHarmonic;
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            varying float vViewDist;
+            varying float vHarmonicMix;
+
+            void main() {
+              vUv = uv;
+              float headDensity = smoothstep(0.0, 1.0, uv.x);
+              float crossCoord = (uv.y - 0.5) * 2.0;
+              float exciteLevel = clamp(uExciteFlash, 0.0, 1.25);
+              float relaxLevel = clamp(uRelaxFlash, 0.0, 1.0);
+
+              float harmonicOrder = mix(uGroundHarmonic, uExcitedHarmonic, clamp(exciteLevel, 0.0, 1.0));
+              float lowerOrderLobe = cos(uv.x * 14.0 - uTime * 4.8 + crossCoord * uGroundHarmonic * 1.5707963);
+              float higherOrderLobe = cos(uv.x * 28.0 + uTime * 8.4 + crossCoord * harmonicOrder * 1.5707963)
+                                     * sin(crossCoord * (harmonicOrder + 1.0) * 1.5707963 - uTime * 6.2);
+
+              float morphBlend = smoothstep(0.0, 1.0, clamp(exciteLevel - relaxLevel * 0.45, 0.0, 1.0));
+              float lobeContour = mix(lowerOrderLobe, higherOrderLobe, morphBlend);
+              float quantumBreath = sin(uv.x * 16.0 - uTime * 5.4 + crossCoord * uGroundHarmonic)
+                                    * (0.015 + 0.025 * uCharge)
+                                    * (0.35 + 0.65 * headDensity);
+              float harmonicReconfig = lobeContour * (0.02 + 0.11 * morphBlend) * (0.25 + 0.75 * headDensity)
+                                     - relaxLevel * 0.03 * lowerOrderLobe * (0.25 + 0.75 * headDensity);
+
+              vec3 pos = position + normal * (quantumBreath + harmonicReconfig);
+              vHarmonicMix = morphBlend;
+
+              vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+              vNormal = normalize(normalMatrix * normal);
+              vViewPos = -mvPosition.xyz;
+              vViewDist = -mvPosition.z;
+              gl_Position = projectionMatrix * mvPosition;
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            uniform float uCharge;
+            uniform float uTempShift;
+            uniform float uExciteFlash;
+            uniform float uRelaxFlash;
+            uniform vec3 uCoreColor;
+            uniform vec3 uFringeColor;
+            uniform float uBaseAlpha;
+            uniform float uGroundHarmonic;
+            uniform float uExcitedHarmonic;
+
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            varying float vViewDist;
+            varying float vHarmonicMix;
+
+            void main() {
+              vec3 n = normalize(vNormal);
+              vec3 v = normalize(vViewPos);
+              float edgeUncertainty = pow(abs(dot(n, v)), 1.75);
+
+              float sectorDensification = pow(smoothstep(0.0, 1.0, vUv.x), 1.35);
+              float tailFeather = smoothstep(0.0, 0.28, vUv.x);
+
+              float crossNorm = (vUv.y - 0.5) * 2.0;
+              float edgeFeatherY = pow(smoothstep(1.0, 0.16, abs(crossNorm)), 1.45);
+              float morphBlend = smoothstep(0.0, 1.0, clamp(uExciteFlash, 0.0, 1.0));
+
+              float groundLobes = pow(abs(cos(crossNorm * 1.5707963 * uGroundHarmonic * 0.5)), 0.78);
+              float higherLobes = pow(
+                abs(cos(crossNorm * 1.5707963 * uExcitedHarmonic * 0.5 + uTime * 3.8))
+                * (0.45 + 0.55 * abs(sin(vUv.x * 22.0 - uTime * 7.4 + crossNorm * 5.0))),
+                0.68
+              );
+              float orbitalLobes = 0.42 + 0.58 * mix(groundLobes, higherLobes, morphBlend);
+
+              float interferenceFringe = 0.68 + 0.32 * cos(vUv.x * 24.0 + crossNorm * (10.0 + morphBlend * 8.0) - uTime * 10.5);
+              float waveInterference = 0.82 + 0.18 * sin(vUv.x * 20.0 - uTime * 6.2 + crossNorm * 4.5);
+
+              float flashGain = clamp(uExciteFlash * (0.52 + 0.48 * interferenceFringe) + uRelaxFlash * 0.78, 0.0, 1.15);
+              float probDensity = sectorDensification * tailFeather * edgeFeatherY * orbitalLobes * waveInterference;
+
+              vec3 col = mix(uFringeColor, uCoreColor, clamp(probDensity * 0.82 + sectorDensification * 0.25 + flashGain * 0.30, 0.0, 1.0));
+              col = mix(col, vec3(1.0), clamp(uTempShift * (0.26 + 0.22 * sectorDensification) + uExciteFlash * 0.36 + uRelaxFlash * 0.28, 0.0, 0.72));
+
+              float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+              float depthAtten = clamp(1.0 - (vViewDist - 14.0) * 0.012, 0.35, 1.0) * (1.0 - fogFactor * 0.62);
+
+              float alpha = edgeUncertainty * (probDensity + flashGain * 0.18 * sectorDensification) * depthAtten * (uBaseAlpha * (0.65 + 0.42 * uCharge + 0.20 * uTempShift + flashGain * 0.42));
+              gl_FragColor = vec4(col * (1.0 + 0.28 * uCharge + 0.20 * uTempShift + uExciteFlash * 0.45 + uRelaxFlash * 0.34), clamp(alpha, 0.0, 0.72));
+            }
+          `,
+        });
+      }
+
+      /**
+       * Generates a delocalized electron-cloud point buffer whose sampling probability
+       * clusters densely around the active leading sector and spreads into soft uncertainty.
+       */
+      function createElectronCloudPointData(
+        count,
+        arcSpanRad,
+        radius,
+        radialSpread,
+        verticalSpread,
+        biasExponent = 1.75
+      ) {
+        const positions = new Float32Array(count * 3);
+        const seeds = [];
+
+        for (let i = 0; i < count; i++) {
+          const u = Math.pow(Math.random(), 1.0 / biasExponent);
+          const leadingWeight = 0.22 + 0.78 * Math.pow(u, 1.35);
+          const uncertaintySpread = 1.38 - 0.52 * leadingWeight;
+          const theta = (u - 0.5) * arcSpanRad;
+
+          const g1 =
+            Math.sqrt(-2.0 * Math.log(Math.max(1e-4, Math.random()))) *
+            Math.cos(Math.PI * 2 * Math.random());
+          const g2 =
+            Math.sqrt(-2.0 * Math.log(Math.max(1e-4, Math.random()))) *
+            Math.sin(Math.PI * 2 * Math.random());
+          const g3 = (Math.random() - 0.5) * 2.0;
+
+          const rOff = g1 * radialSpread * 0.46 * uncertaintySpread;
+          const yOff = g2 * verticalSpread * 0.46 * uncertaintySpread;
+          const angJitter = g3 * 0.045 * uncertaintySpread;
+
+          const th0 = theta + angJitter;
+          const r0 = radius + rOff;
+          positions[i * 3] = Math.cos(th0) * r0;
+          positions[i * 3 + 1] = yOff;
+          positions[i * 3 + 2] = Math.sin(th0) * r0;
+
+          seeds.push({
+            u,
+            leadingWeight,
+            uncertaintySpread,
+            theta,
+            rOff,
+            yOff,
+            angJitter,
+            driftSpeed: 2.2 + Math.random() * 3.8,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        return { positions, seeds, geo };
+      }
+
+      function createRaycastHitSpine(radius, arcSpanRad, inspectId) {
+        const hitGeo = createArcTubeGeometry(radius, arcSpanRad, 0.42, 24, 8);
+        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+        const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+        hitMesh.userData = { inspectId };
+        return hitMesh;
+      }
+
+      function buildSoftGlowSpriteTexture() {
+        const c = document.createElement('canvas');
+        c.width = 128;
+        c.height = 128;
+        const ctx = c.getContext('2d');
+        const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+        grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+        grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.72)');
+        grad.addColorStop(0.65, 'rgba(255, 255, 255, 0.18)');
+        grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+        return new THREE.CanvasTexture(c);
+      }
+
+      const glowSpriteTex = buildSoftGlowSpriteTexture();
+
+      function createOuterGlowMaterial(innerHex, outerHex, baseOpacity = 0.42) {
+        return new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uCharge: { value: 0.4 },
+            uInnerColor: { value: new THREE.Color(innerHex) },
+            uOuterColor: { value: new THREE.Color(outerHex) },
+            uBaseOpacity: { value: baseOpacity },
+          },
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.NormalBlending,
+          vertexShader: `
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            varying float vViewDist;
+            void main() {
+              vUv = uv;
+              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+              vNormal = normalize(normalMatrix * normal);
+              vViewPos = -mvPos.xyz;
+              vViewDist = -mvPos.z;
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            uniform float uCharge;
+            uniform vec3 uInnerColor;
+            uniform vec3 uOuterColor;
+            uniform float uBaseOpacity;
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            varying float vViewDist;
+
+            void main() {
+              vec3 n = normalize(vNormal);
+              vec3 v = normalize(vViewPos);
+              float edgeSoft = pow(abs(dot(n, v)), 1.35);
+              float headBoost = smoothstep(0.0, 1.0, vUv.x);
+              float harmonicBand = 0.78 + 0.22 * sin(vUv.x * 22.0 - uTime * 8.0);
+              float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+              float depthAtten = clamp(1.0 - (vViewDist - 14.0) * 0.012, 0.35, 1.0) * (1.0 - fogFactor * 0.65);
+              vec3 col = mix(uOuterColor, uInnerColor, headBoost * 0.75 + 0.25 * harmonicBand);
+              float alpha = edgeSoft * (0.25 + 0.75 * headBoost) * harmonicBand * depthAtten * (uBaseOpacity * 0.72 + 0.28 * uCharge);
+              gl_FragColor = vec4(col * (1.05 + 0.45 * uCharge), clamp(alpha, 0.0, 0.72));
+            }
+          `,
+        });
+      }
+
+      // =========================================================================
+      // 5. LAYER 1: SŪRYA + VOLUMETRIC PROBABILITY-ENVELOPE WAVE FRONTS
+      // =========================================================================
+      const suryaPivot = new THREE.Group();
+      enginePlane.add(suryaPivot);
+
+      const SURYA_ARC_SPAN = 1.38;
+
+      const suryaUniforms = {
+        uTime: { value: 0 },
+        uIntensity: { value: 1.0 },
+        uDeltaPhi: { value: (120 * Math.PI) / 180 },
+        uSurgeTemp: { value: 0.0 },
+      };
+
+      const suryaHitMesh = createRaycastHitSpine(RADII.surya, SURYA_ARC_SPAN, 'surya');
+      suryaPivot.add(suryaHitMesh);
+      clickableMeshes.push(suryaHitMesh);
+
+      const suryaPlasmaMat = new THREE.ShaderMaterial({
+        uniforms: suryaUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying float vViewDist;
+          void main() {
+            vUv = uv;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewPos = -mvPos.xyz;
+            vViewDist = -mvPos.z;
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uIntensity;
+          uniform float uDeltaPhi;
+          uniform float uSurgeTemp;
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying float vViewDist;
+
+          void main() {
+            vec3 n = normalize(vNormal);
+            vec3 v = normalize(vViewPos);
+            float rim = pow(abs(dot(n, v)), 0.85);
+            float lick1 = sin(vUv.x * 26.0 - uTime * 14.0 + vUv.y * 6.2831);
+            float lick2 = cos(vUv.x * 42.0 - uTime * 19.0 - vUv.y * 12.566 + uDeltaPhi);
+            float harmonicBand = 0.5 + 0.5 * cos(vUv.x * 18.0 - uTime * 9.0 + uDeltaPhi);
+            float flame = 0.52 + 0.24 * lick1 + 0.24 * lick2;
+            float headGain = smoothstep(0.0, 1.0, vUv.x);
+
+            vec3 deepAmber = vec3(0.95, 0.36, 0.02);
+            vec3 solarGold = vec3(1.0, 0.78, 0.16);
+            vec3 incandescentSolar = vec3(1.0, 0.97, 0.78);
+
+            vec3 col = mix(deepAmber, solarGold, clamp(flame * 0.65 + headGain * 0.35 + harmonicBand * 0.15, 0.0, 1.0));
+            col = mix(col, incandescentSolar, clamp(headGain * flame * 0.55 + uSurgeTemp * (0.48 + 0.32 * headGain), 0.0, 0.92));
+
+            float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+            float depthAtten = clamp(1.0 - (vViewDist - 14.0) * 0.012, 0.4, 1.0) * (1.0 - fogFactor * 0.58);
+            float alpha = rim * (0.25 + 0.75 * headGain) * depthAtten * clamp(0.65 + 0.35 * flame, 0.25, 1.0);
+            gl_FragColor = vec4(col * (1.05 + 0.35 * uIntensity + 0.22 * uSurgeTemp), clamp(alpha, 0.0, 0.94));
+          }
+        `,
+      });
+      const suryaPlasmaMesh = new THREE.Mesh(
+        createTaperedArcTubeGeometry(RADII.surya, SURYA_ARC_SPAN, 0.20, 48, 12, 0.08, 1.25, 0.72),
+        suryaPlasmaMat
+      );
+      suryaPivot.add(suryaPlasmaMesh);
+
+      const SURYA_FLAME_TONGUE_COUNT = 104;
+      const suryaFlamePositions = new Float32Array(SURYA_FLAME_TONGUE_COUNT * 6);
+      const suryaFlameSeeds = [];
+
+      for (let i = 0; i < SURYA_FLAME_TONGUE_COUNT; i++) {
+        const u = Math.pow(Math.random(), 0.65);
+        const taper = 0.16 + 0.84 * Math.pow(u, 0.72);
+        const baseTheta = (u - 0.5) * SURYA_ARC_SPAN;
+        const rOff = (Math.random() - 0.5) * 0.34 * taper;
+        const yOff = (Math.random() - 0.5) * 0.22 * taper;
+
+        suryaFlameSeeds.push({
+          u,
+          taper,
+          baseTheta,
+          rOff,
+          yOff,
+          swayTheta: (Math.random() - 0.5) * 0.13 * taper,
+          radialDart: (Math.random() - 0.35) * 0.34 * taper,
+          upDraft: (0.14 + 0.36 * Math.random()) * taper,
+          speed: 5.5 + Math.random() * 6.5,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+
+      const suryaFlameGeo = new THREE.BufferGeometry();
+      suryaFlameGeo.setAttribute('position', new THREE.BufferAttribute(suryaFlamePositions, 3));
+
+      const suryaFlameMat = new THREE.LineBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const suryaFlameLines = new THREE.LineSegments(suryaFlameGeo, suryaFlameMat);
+      suryaPivot.add(suryaFlameLines);
+
+      const SURYA_EMBER_COUNT = 132;
+      const suryaEmberPositions = new Float32Array(SURYA_EMBER_COUNT * 3);
+      const suryaEmberSeeds = [];
+
+      for (let i = 0; i < SURYA_EMBER_COUNT; i++) {
+        const u = Math.pow(Math.random(), 0.68);
+        const taper = 0.16 + 0.84 * Math.pow(u, 0.72);
+        const baseTheta = (u - 0.5) * SURYA_ARC_SPAN;
+        const rOff = (Math.random() - 0.5) * 0.32 * taper;
+        const yOff = (Math.random() - 0.5) * 0.20 * taper;
+
+        suryaEmberSeeds.push({
+          u,
+          taper,
+          baseTheta,
+          rOff,
+          yOff,
+          speed: 4.5 + Math.random() * 5.5,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+
+      const suryaEmberGeo = new THREE.BufferGeometry();
+      suryaEmberGeo.setAttribute('position', new THREE.BufferAttribute(suryaEmberPositions, 3));
+
+      const suryaEmberMat = new THREE.PointsMaterial({
+        color: 0xfbbf24,
+        map: glowSpriteTex,
+        size: 0.32,
+        transparent: true,
+        opacity: 0.94,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true,
+      });
+
+      const suryaEmberPoints = new THREE.Points(suryaEmberGeo, suryaEmberMat);
+      suryaPivot.add(suryaEmberPoints);
+
+      const suryaGlowMat = createOuterGlowMaterial(0xd97706, 0xfbbf24, 0.52);
+      const suryaGlowMesh = new THREE.Mesh(
+        createTaperedArcTubeGeometry(RADII.surya, SURYA_ARC_SPAN, 0.44, 48, 12, 0.09, 1.32, 0.72),
+        suryaGlowMat
+      );
+      suryaPivot.add(suryaGlowMesh);
+
+      const suryaHeadTheta = SURYA_ARC_SPAN * 0.5;
+      const suryaHeadMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 20, 20),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+      );
+      suryaHeadMesh.position.set(
+        Math.cos(suryaHeadTheta) * RADII.surya,
+        0,
+        Math.sin(suryaHeadTheta) * RADII.surya
+      );
+      suryaPivot.add(suryaHeadMesh);
+
+      const suryaHeadSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowSpriteTex,
+          color: 0xfbbf24,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          opacity: 0.96,
+        })
+      );
+      suryaHeadSprite.position.copy(suryaHeadMesh.position);
+      suryaHeadSprite.scale.set(1.8, 1.8, 1.0);
+      suryaPivot.add(suryaHeadSprite);
+
+      // Color-temperature palettes for Sūrya (amber-orange -> incandescent solar cream-gold)
+      const SURYA_PALETTE = {
+        flameBase: new THREE.Color(0xf59e0b),
+        flameHot: new THREE.Color(0xfef08a),
+        emberBase: new THREE.Color(0xfbbf24),
+        emberHot: new THREE.Color(0xfffbeb),
+        glowInnerBase: new THREE.Color(0xd97706),
+        glowInnerHot: new THREE.Color(0xfde047),
+        glowOuterBase: new THREE.Color(0xfbbf24),
+        glowOuterHot: new THREE.Color(0xfef9c3),
+      };
+
+      // Outward Propagating Volumetric Probability-Envelope Wave Fronts emitted by Sūrya
+      const waveFrontGroup = new THREE.Group();
+      enginePlane.add(waveFrontGroup);
+
+      const activeWaveFronts = [];
+      const WAVE_POOL_SIZE = 22;
+      const WAVE_ARC_SPAN = 1.78;
+      const WAVE_FILAMENT_COUNT = 3;
+      const WAVE_FILAMENT_SEGS = 48;
+      const WAVE_SHIMMER_COUNT = 44;
+      const wavePool = [];
+
+      // Soft volumetric probability-lobe envelope along the propagating arc (unit radius = 1.0)
+      const waveEnvelopeGeo = createOrbitalProbabilityLobeGeometry(
+        1.0,
+        WAVE_ARC_SPAN,
+        0.16,
+        0.048,
+        0.036,
+        'p',
+        56,
+        22
+      );
+
+      // Preallocated unit-radius filament & shimmer templates (zero per-frame allocations)
+      const waveFilamentBaseAngles = new Float32Array(WAVE_FILAMENT_SEGS + 1);
+      for (let s = 0; s <= WAVE_FILAMENT_SEGS; s++) {
+        waveFilamentBaseAngles[s] = (s / WAVE_FILAMENT_SEGS - 0.5) * WAVE_ARC_SPAN;
+      }
+
+      const waveShimmerSeeds = [];
+      for (let p = 0; p < WAVE_SHIMMER_COUNT; p++) {
+        const u = Math.pow(Math.random(), 0.78);
+        const theta = (u - 0.5) * WAVE_ARC_SPAN;
+        const spread = Math.sin(u * Math.PI);
+        waveShimmerSeeds.push({
+          u,
+          theta,
+          spread,
+          rJitter: (Math.random() - 0.5) * 0.045 * spread,
+          yJitter: (Math.random() - 0.5) * 0.032 * spread,
+          phase: Math.random() * Math.PI * 2,
+          speed: 3.5 + Math.random() * 4.5,
+        });
+      }
+
+      for (let i = 0; i < WAVE_POOL_SIZE; i++) {
+        const wRoot = new THREE.Group();
+        wRoot.visible = false;
+        waveFrontGroup.add(wRoot);
+
+        // Soft, depth-attenuated volumetric interference envelope
+        const envelopeMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uOpacity: { value: 0 },
+            uDeltaPhi: { value: (120 * Math.PI) / 180 },
+            uPhaseShift: { value: 0 },
+            uRadialFrac: { value: 0 },
+            uColorCore: { value: new THREE.Color(0xfbbf24) },
+            uColorFringe: { value: new THREE.Color(0x22d3ee) },
+          },
+          transparent: true,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.NormalBlending,
+          vertexShader: `
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            varying float vViewDist;
+            void main() {
+              vUv = uv;
+              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+              vNormal = normalize(normalMatrix * normal);
+              vViewPos = -mvPos.xyz;
+              vViewDist = -mvPos.z;
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            uniform float uOpacity;
+            uniform float uDeltaPhi;
+            uniform float uPhaseShift;
+            uniform float uRadialFrac;
+            uniform vec3 uColorCore;
+            uniform vec3 uColorFringe;
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            varying float vViewDist;
+
+            void main() {
+              vec3 n = normalize(vNormal);
+              vec3 v = normalize(vViewPos);
+              float edgeUncertainty = pow(abs(dot(n, v)), 1.55);
+
+              float arcEnvelope = pow(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265), 0.85);
+              float crossNorm = (vUv.y - 0.5) * 2.0;
+              float crossFeather = pow(smoothstep(1.0, 0.08, abs(crossNorm)), 1.55);
+
+              float interferenceFringe = 0.62 + 0.38 * cos(vUv.x * 26.0 - uTime * 10.5 + crossNorm * 6.0 + uDeltaPhi + uPhaseShift);
+              float radialProbability = exp(-uRadialFrac * 1.15) * (1.0 - smoothstep(0.76, 1.0, uRadialFrac));
+
+              float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+              float depthAtten = clamp(1.0 - (vViewDist - 14.0) * 0.0115, 0.35, 1.0) * (1.0 - fogFactor * 0.62);
+
+              vec3 col = mix(uColorFringe, uColorCore, interferenceFringe * 0.72 + (1.0 - abs(crossNorm)) * 0.28);
+              float alpha = edgeUncertainty * arcEnvelope * crossFeather * interferenceFringe * radialProbability * depthAtten * uOpacity;
+              gl_FragColor = vec4(col * 1.12, clamp(alpha, 0.0, 0.54));
+            }
+          `,
+        });
+        const envelopeMesh = new THREE.Mesh(waveEnvelopeGeo, envelopeMat);
+        wRoot.add(envelopeMesh);
+
+        // Delicate multi-filament harmonic crests (3 phase-braided probability filaments)
+        const filaments = [];
+        for (let f = 0; f < WAVE_FILAMENT_COUNT; f++) {
+          const ptsCount = WAVE_FILAMENT_SEGS + 1;
+          const posArr = new Float32Array(ptsCount * 3);
+          const fGeo = new THREE.BufferGeometry();
+          fGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+
+          const fMat = new THREE.LineBasicMaterial({
+            color: f === 1 ? 0xfef08a : 0xfbbf24,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          const fLine = new THREE.Line(fGeo, fMat);
+          wRoot.add(fLine);
+
+          filaments.push({
+            line: fLine,
+            geo: fGeo,
+            mat: fMat,
+            posArr,
+            ptsCount,
+            radialOffset: (f - 1) * 0.014,
+            verticalOffset: f === 1 ? 0.008 : -0.006,
+            harmonicPhase: (f / WAVE_FILAMENT_COUNT) * Math.PI * 2,
+          });
+        }
+
+        // Sparse probability-cloud shimmer points distributed along the propagating arc
+        const shimmerPositions = new Float32Array(WAVE_SHIMMER_COUNT * 3);
+        const shimmerGeo = new THREE.BufferGeometry();
+        shimmerGeo.setAttribute('position', new THREE.BufferAttribute(shimmerPositions, 3));
+        const shimmerMat = new THREE.PointsMaterial({
+          color: 0xfef9c3,
+          map: glowSpriteTex,
+          size: 0.22,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          sizeAttenuation: true,
+        });
+        const shimmerPoints = new THREE.Points(shimmerGeo, shimmerMat);
+        wRoot.add(shimmerPoints);
+
+        wavePool.push({
+          root: wRoot,
+          envelopeMesh,
+          envelopeMat,
+          filaments,
+          shimmerPoints,
+          shimmerGeo,
+          shimmerMat,
+          shimmerPositions,
+          active: false,
+          r: RADII.surya,
+          prevR: RADII.surya,
+          angle: 0,
+          speed: 4.8,
+          strength: 1.0,
+          frequencyMod: 1.0,
+          accumulatedPhaseShift: 0.0,
+          perturbationGain: 1.0,
+          crossedNodesCount: 0,
+          lastCouplerLabel: 'Sūrya Origin',
+          chargedTargets: new Set(),
+        });
+      }
+
+      let suryaAngle = 0.3;
+      let waveEmitTimer = 0;
+
+      function emitWaveFront() {
+        const intensity = state.suryaIntensity / 100;
+        const deltaPhiRad = (state.phaseOffsetDeg * Math.PI) / 180;
+        const superFactor = 0.55 + 0.45 * Math.cos(deltaPhiRad * 0.5);
+
+        const wf = wavePool.find((w) => !w.active);
+        if (!wf) return;
+
+        wf.active = true;
+        wf.r = RADII.surya + 0.2;
+        wf.prevR = wf.r;
+        wf.angle = suryaAngle;
+        wf.speed = 4.6 * (0.85 + 0.15 * intensity);
+        wf.strength = intensity * (0.65 + 0.55 * superFactor);
+        wf.frequencyMod = 1.0;
+        wf.accumulatedPhaseShift = 0.0;
+        wf.perturbationGain = 1.0;
+        wf.crossedNodesCount = 0;
+        wf.lastCouplerLabel = 'Sūrya Origin';
+        wf.chargedTargets.clear();
+
+        wf.root.visible = state.visSuryaWaves;
+        wf.root.rotation.y = -wf.angle;
+        wf.root.scale.set(wf.r, 1.0, wf.r);
+
+        wf.envelopeMat.uniforms.uColorCore.value.setHex(0xfbbf24);
+        wf.envelopeMat.uniforms.uColorFringe.value.setHex(0x22d3ee);
+        wf.envelopeMat.uniforms.uDeltaPhi.value = deltaPhiRad;
+        wf.envelopeMat.uniforms.uPhaseShift.value = 0.0;
+        wf.envelopeMat.uniforms.uRadialFrac.value = 0.0;
+        wf.envelopeMat.uniforms.uOpacity.value = 0.46;
+
+        for (let f = 0; f < wf.filaments.length; f++) {
+          wf.filaments[f].mat.color.setHex(f === 1 ? 0xfef08a : 0xfbbf24);
+          wf.filaments[f].mat.opacity = f === 1 ? 0.72 : 0.48;
+        }
+        wf.shimmerMat.color.setHex(0xfef9c3);
+        wf.shimmerMat.opacity = 0.62;
+
+        activeWaveFronts.push(wf);
+      }
+
+      function applySecondaryNodeCoupling(wf, couplerName, nodeCharge, freqFactor, deltaPhiRad, tintHex) {
+        const couplingStrength = Math.min(1.0, Math.max(0.15, nodeCharge));
+        const dPhiShift = couplingStrength * freqFactor * Math.sin(deltaPhiRad * 0.5 + state.simTime * 2.2) * 0.65;
+        wf.accumulatedPhaseShift += dPhiShift;
+        wf.perturbationGain = Math.min(2.2, wf.perturbationGain + couplingStrength * 0.28);
+        wf.strength = Math.min(2.0, wf.strength * (1.0 + couplingStrength * 0.16));
+        wf.frequencyMod = wf.frequencyMod * 0.72 + freqFactor * 0.28;
+        wf.crossedNodesCount += 1;
+        wf.lastCouplerLabel = couplerName;
+
+        wf.envelopeMat.uniforms.uPhaseShift.value = wf.accumulatedPhaseShift;
+        wf.envelopeMat.uniforms.uColorFringe.value.setHex(tintHex);
+        wf.shimmerMat.color.setHex(tintHex);
+        if (wf.filaments[0]) wf.filaments[0].mat.color.setHex(tintHex);
+      }
+
+      // =========================================================================
+      // PROBABILITY-DENSITY CONDUITS & QUANTIZED FLUX PACKET DISCHARGE POOL
+      // =========================================================================
+      const dischargeGroup = new THREE.Group();
+      enginePlane.add(dischargeGroup);
+
+      const DISCHARGE_POOL_SIZE = 44;
+      const DISCHARGE_SEGS = 24;
+      const DISCHARGE_PTS = DISCHARGE_SEGS + 1;
+      const QUANTIZED_PACKET_COUNT = 7;
+      const dischargePool = [];
+
+      const packetCoreGeo = new THREE.SphereGeometry(0.085, 14, 14);
+      const packetEnvelopeMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uColor: { value: new THREE.Color(0xffffff) },
+          uOpacity: { value: 0.78 },
+        },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+        vertexShader: `
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying vec3 vLocalPos;
+          varying float vViewDist;
+          void main() {
+            vLocalPos = position;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewPos = -mvPos.xyz;
+            vViewDist = -mvPos.z;
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying vec3 vLocalPos;
+          varying float vViewDist;
+          void main() {
+            vec3 n = normalize(vNormal);
+            vec3 v = normalize(vViewPos);
+            float softEnvelope = pow(max(dot(n, v), 0.0), 1.9);
+            float fringeMod = 0.72 + 0.28 * cos(vLocalPos.y * 28.0 - uTime * 15.0 + vLocalPos.x * 18.0);
+            float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+            float depthAtten = clamp(1.0 - (vViewDist - 14.0) * 0.012, 0.35, 1.0) * (1.0 - fogFactor * 0.6);
+            vec3 col = mix(uColor, vec3(1.0), softEnvelope * 0.45);
+            float alpha = softEnvelope * fringeMod * depthAtten * uOpacity;
+            gl_FragColor = vec4(col * 1.1, clamp(alpha, 0.0, 0.85));
+          }
+        `,
+      });
+
+      for (let i = 0; i < DISCHARGE_POOL_SIZE; i++) {
+        const slotRoot = new THREE.Group();
+        slotRoot.visible = false;
+        dischargeGroup.add(slotRoot);
+
+        const conduitGeo = new THREE.CylinderGeometry(0.024, 0.145, 1.0, 20, 16, true);
+        conduitGeo.rotateX(Math.PI * 0.5);
+
+        const conduitMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uColorCore: { value: new THREE.Color(0xffffff) },
+            uColorSheath: { value: new THREE.Color(0x38bdf8) },
+            uOpacity: { value: 0.78 },
+            uPhaseLock: { value: 0.0 },
+            uHarmonicFreq: { value: 28.0 },
+          },
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.NormalBlending,
+          vertexShader: `
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            varying float vViewDist;
+            void main() {
+              vUv = uv;
+              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+              vNormal = normalize(normalMatrix * normal);
+              vViewPos = -mvPos.xyz;
+              vViewDist = -mvPos.z;
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            uniform vec3 uColorCore;
+            uniform vec3 uColorSheath;
+            uniform float uOpacity;
+            uniform float uPhaseLock;
+            uniform float uHarmonicFreq;
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPos;
+            varying float vViewDist;
+
+            void main() {
+              vec3 n = normalize(vNormal);
+              vec3 v = normalize(vViewPos);
+              float ndotv = abs(dot(n, v));
+              float softDensity = pow(ndotv, 1.85);
+              float radialFeather = smoothstep(0.18, 0.96, ndotv);
+
+              float interferenceFringe = 0.64 + 0.36 * cos(vUv.y * uHarmonicFreq - uTime * 13.5 + uPhaseLock);
+              float fringeBeats = 0.80 + 0.20 * sin(vUv.y * (uHarmonicFreq * 0.5) + uTime * 8.5 - uPhaseLock * 0.5);
+              float axialEnvelope = smoothstep(0.0, 0.24, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+              float fogFactor = 1.0 - exp(-pow(vViewDist * 0.0105, 2.0));
+              float depthAtten = clamp(1.0 - (vViewDist - 14.0) * 0.012, 0.35, 1.0) * (1.0 - fogFactor * 0.62);
+
+              vec3 col = mix(uColorSheath, uColorCore, softDensity * 0.65 + interferenceFringe * 0.25);
+              col = mix(col, vec3(1.0), pow(softDensity, 1.6) * 0.38);
+
+              float alpha = softDensity * radialFeather * interferenceFringe * fringeBeats * axialEnvelope * depthAtten * uOpacity;
+              gl_FragColor = vec4(col * 1.08, clamp(alpha, 0.0, 0.78));
+            }
+          `,
+        });
+        const conduitMesh = new THREE.Mesh(conduitGeo, conduitMat);
+        slotRoot.add(conduitMesh);
+
+        const geoA = new THREE.BufferGeometry();
+        geoA.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DISCHARGE_PTS * 3), 3));
+        const matA = new THREE.LineBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.62,
+          depthWrite: false,
+        });
+        const lineA = new THREE.Line(geoA, matA);
+        slotRoot.add(lineA);
+
+        const geoB = new THREE.BufferGeometry();
+        geoB.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DISCHARGE_PTS * 3), 3));
+        const matB = new THREE.LineBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.52,
+          depthWrite: false,
+        });
+        const lineB = new THREE.Line(geoB, matB);
+        slotRoot.add(lineB);
+
+        const packets = [];
+        for (let p = 0; p < QUANTIZED_PACKET_COUNT; p++) {
+          const pMat = packetEnvelopeMat.clone();
+          pMat.uniforms.uColor.value.setHex(0xffffff);
+          const pMesh = new THREE.Mesh(packetCoreGeo, pMat);
+          const pHalo = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: glowSpriteTex,
+              color: 0xffffff,
+              transparent: true,
+              depthWrite: false,
+              opacity: 0.56,
+            })
+          );
+          pHalo.scale.set(0.54, 0.54, 1.0);
+          pMesh.add(pHalo);
+          slotRoot.add(pMesh);
+          packets.push({ mesh: pMesh, mat: pMat, halo: pHalo, offset: p / QUANTIZED_PACKET_COUNT });
+        }
+
+        const headMat = packetEnvelopeMat.clone();
+        headMat.uniforms.uColor.value.setHex(0xffffff);
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 14, 14),
+          headMat
+        );
+        const halo = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowSpriteTex,
+            color: 0xffffff,
+            transparent: true,
+            depthWrite: false,
+            opacity: 0.62,
+          })
+        );
+        halo.scale.set(0.84, 0.84, 1.0);
+        head.add(halo);
+        slotRoot.add(head);
+
+        dischargePool.push({
+          active: false,
+          sourceLayer: 'graha',
+          slotRoot,
+          conduitMesh,
+          conduitMat,
+          lineA,
+          matA,
+          lineB,
+          matB,
+          packets,
+          head,
+          headMat,
+          halo,
+          origin: new THREE.Vector3(),
+          progress: 0,
+          speed: 1.8,
+          colorHex: 0xffffff,
+          style: 'conduit',
+          strength: 1.0,
+          harmonicFreq: 28.0,
+          coherence: 0.85,
+        });
+      }
+
+      function isDischargeLayerVisible(sourceLayer) {
+        if (sourceLayer === 'chandra') return state.visChandra;
+        return state.visGrahas;
+      }
+
+      function spawnInwardDischarge(
+        originVec3,
+        colorHex,
+        style,
+        strength = 1.0,
+        speed = 1.85,
+        sourceLayer = 'graha',
+        harmonicFreq = 28.0,
+        coherence = 0.85
+      ) {
+        const slot = dischargePool.find((d) => !d.active);
+        if (!slot) return;
+        const deltaPhiRad = (state.phaseOffsetDeg * Math.PI) / 180;
+
+        slot.active = true;
+        slot.sourceLayer = sourceLayer;
+        slot.origin.copy(originVec3);
+        slot.progress = 0;
+        slot.speed = speed;
+        slot.colorHex = colorHex;
+        slot.style = style;
+        slot.strength = strength;
+        slot.harmonicFreq = harmonicFreq;
+        slot.coherence = coherence;
+
+        slot.slotRoot.visible = isDischargeLayerVisible(sourceLayer);
+        slot.conduitMat.uniforms.uColorCore.value.setHex(colorHex);
+        slot.conduitMat.uniforms.uColorSheath.value.setHex(colorHex);
+        slot.conduitMat.uniforms.uOpacity.value = style === 'fluid' ? 0.68 : 0.78;
+        slot.conduitMat.uniforms.uPhaseLock.value = deltaPhiRad;
+        slot.conduitMat.uniforms.uHarmonicFreq.value = harmonicFreq;
+
+        slot.matA.color.setHex(colorHex);
+        slot.matA.opacity = 0.62;
+        slot.matB.color.setHex(colorHex);
+        slot.matB.opacity = 0.52;
+
+        slot.packets.forEach((pk) => {
+          pk.mat.uniforms.uColor.value.setHex(colorHex);
+          pk.mat.uniforms.uOpacity.value = 0.76;
+          pk.halo.material.color.setHex(colorHex);
+        });
+
+        slot.headMat.uniforms.uColor.value.setHex(colorHex);
+        slot.headMat.uniforms.uOpacity.value = 0.82;
+        slot.halo.material.color.setHex(colorHex);
+        slot.halo.material.opacity = 0.64;
+      }
+
+      // =========================================================================
+      // 6. LAYER 2: CHANDRA (DELOCALIZED ELECTRON CLOUD & p-ORBITAL PROBABILITY LOBES)
+      // =========================================================================
+      const chandraPivot = new THREE.Group();
+      enginePlane.add(chandraPivot);
+
+      const CHANDRA_ARC_SPAN = 1.24;
+
+      const chandraHitMesh = createRaycastHitSpine(RADII.chandra, CHANDRA_ARC_SPAN, 'chandra');
+      chandraPivot.add(chandraHitMesh);
+      clickableMeshes.push(chandraHitMesh);
+
+      const chandraLobeMat = createOrbitalLobeShaderMaterial(0xf8fafc, 0x94a3b8, 'p', 0.36);
+      const chandraLobeMesh = new THREE.Mesh(
+        createOrbitalProbabilityLobeGeometry(RADII.chandra, CHANDRA_ARC_SPAN, 0.24, 0.46, 0.34, 'p', 64, 28),
+        chandraLobeMat
+      );
+      chandraPivot.add(chandraLobeMesh);
+
+      const CHANDRA_CLOUD_COUNT = 220;
+      const chandraCloudData = createElectronCloudPointData(
+        CHANDRA_CLOUD_COUNT,
+        CHANDRA_ARC_SPAN,
+        RADII.chandra,
+        0.58,
+        0.42,
+        1.85
+      );
+      const chandraCloudMat = new THREE.PointsMaterial({
+        color: 0xf8fafc,
+        map: glowSpriteTex,
+        size: 0.32,
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true,
+      });
+      const chandraCloudPoints = new THREE.Points(chandraCloudData.geo, chandraCloudMat);
+      chandraPivot.add(chandraCloudPoints);
+
+      const chandraGlowMat = createOuterGlowMaterial(0xffffff, 0xcbd5e1, 0.38);
+      const chandraGlowMesh = new THREE.Mesh(
+        createOrbitalProbabilityLobeGeometry(RADII.chandra, CHANDRA_ARC_SPAN, 0.30, 0.62, 0.46, 's', 56, 24),
+        chandraGlowMat
+      );
+      chandraPivot.add(chandraGlowMesh);
+
+      const chandraHeadTheta = CHANDRA_ARC_SPAN * 0.5;
+      const chandraHeadSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowSpriteTex,
+          color: 0xffffff,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          opacity: 0.90,
+        })
+      );
+      chandraHeadSprite.position.set(
+        Math.cos(chandraHeadTheta) * RADII.chandra,
+        0,
+        Math.sin(chandraHeadTheta) * RADII.chandra
+      );
+      chandraHeadSprite.scale.set(1.55, 1.55, 1.0);
+      chandraPivot.add(chandraHeadSprite);
+
+      const chandraState = {
+        angle: 2.1,
+        angularSpeed: 0.62,
+        charge: 0.35,
+        flashTimer: 0,
+        exciteFlash: 0,
+        relaxFlash: 0,
+        relaxPending: false,
+      };
+
+      const CHANDRA_PALETTE = {
+        cloudBase: new THREE.Color(0xcbd5e1),
+        cloudHot: new THREE.Color(0xffffff),
+        lobeCoreBase: new THREE.Color(0xe2e8f0),
+        lobeCoreHot: new THREE.Color(0xffffff),
+        lobeFringeBase: new THREE.Color(0x64748b),
+        lobeFringeHot: new THREE.Color(0xcbd5e1),
+        glowInnerBase: new THREE.Color(0xdbeafe),
+        glowInnerHot: new THREE.Color(0xffffff),
+        glowOuterBase: new THREE.Color(0x94a3b8),
+        glowOuterHot: new THREE.Color(0xf8fafc),
+      };
+
+      // =========================================================================
+      // 7. LAYER 3: PRECISION 27-CELL NAKṢATRA STATOR GRID + VERNIER TICKS + NODES
+      // =========================================================================
+      const nakshatraGroup = new THREE.Group();
+      enginePlane.add(nakshatraGroup);
+
+      const CELL_COUNT = 27;
+      const cellAngleSpan = (Math.PI * 2) / CELL_COUNT;
+      const nakshatraCells = [];
+
+      [RADII.nakshatraInner, RADII.nakshatraOuter].forEach((r) => {
+        const rimGeo = new THREE.RingGeometry(r - 0.32, r + 0.32, 128, 3);
+        rimGeo.rotateX(-Math.PI / 2);
+        enginePlane.add(new THREE.Mesh(rimGeo, orbitDensityMat));
+      });
+
+      const vernierTickPts = [];
+      for (let i = 0; i < CELL_COUNT; i++) {
+        const startTheta = i * cellAngleSpan;
+        const midTheta = startTheta + cellAngleSpan * 0.5;
+
+        for (let v = 0; v <= 3; v++) {
+          const vAng = startTheta + (v / 3) * cellAngleSpan;
+          const vLen = v === 0 ? 0.32 : 0.16;
+          vernierTickPts.push(
+            new THREE.Vector3(
+              Math.cos(vAng) * (RADII.nakshatraOuter - vLen),
+              0.015,
+              Math.sin(vAng) * (RADII.nakshatraOuter - vLen)
+            )
+          );
+          vernierTickPts.push(
+            new THREE.Vector3(
+              Math.cos(vAng) * (RADII.nakshatraOuter + 0.08),
+              0.015,
+              Math.sin(vAng) * (RADII.nakshatraOuter + 0.08)
+            )
+          );
+        }
+
+        const segGeo = new THREE.RingGeometry(
+          RADII.nakshatraInner + 0.05,
+          RADII.nakshatraOuter - 0.05,
+          6,
+          1,
+          startTheta + 0.012,
+          cellAngleSpan - 0.024
+        );
+        segGeo.rotateX(-Math.PI / 2);
+        segGeo.scale(1, 1, -1);
+
+        const harmonicHue = (i / CELL_COUNT) * 0.16 + 0.48;
+        const baseTint = new THREE.Color().setHSL(harmonicHue, 0.72, 0.56);
+
+        const segMat = new THREE.MeshBasicMaterial({
+          color: baseTint,
+          transparent: true,
+          opacity: 0.015,
+          side: THREE.DoubleSide,
+        });
+
+        const segMesh = new THREE.Mesh(segGeo, segMat);
+        segMesh.userData = { inspectId: 'nakshatra', cellIndex: i };
+        nakshatraGroup.add(segMesh);
+        clickableMeshes.push(segMesh);
+
+        const divGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(Math.cos(startTheta) * RADII.nakshatraInner, 0.01, Math.sin(startTheta) * RADII.nakshatraInner),
+          new THREE.Vector3(Math.cos(startTheta) * RADII.nakshatraOuter, 0.01, Math.sin(startTheta) * RADII.nakshatraOuter),
+        ]);
+        nakshatraGroup.add(
+          new THREE.Line(
+            divGeo,
+            new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
+          )
+        );
+
+        const nodeMarker = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.085, 0),
+          new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.75 })
+        );
+        nodeMarker.position.set(
+          Math.cos(midTheta) * RADII.nakshatraOuter,
+          0.06,
+          Math.sin(midTheta) * RADII.nakshatraOuter
+        );
+        nakshatraGroup.add(nodeMarker);
+
+        const cellMidR = (RADII.nakshatraInner + RADII.nakshatraOuter) * 0.5;
+        const startVec = new THREE.Vector3(Math.cos(midTheta) * cellMidR, 0.02, Math.sin(midTheta) * cellMidR);
+        const endVec = new THREE.Vector3(
+          Math.cos(midTheta) * (RADII.prithwi * 0.98),
+          0.0,
+          Math.sin(midTheta) * (RADII.prithwi * 0.98)
+        );
+        const laserGeo = new THREE.BufferGeometry().setFromPoints([startVec, endVec]);
+        const laserMat = new THREE.LineBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const laserLine = new THREE.Line(laserGeo, laserMat);
+        nakshatraGroup.add(laserLine);
+
+        const sectorFlashGeo = new THREE.RingGeometry(
+          RADII.nakshatraInner - 0.14,
+          RADII.nakshatraOuter + 0.14,
+          8,
+          1,
+          startTheta + 0.008,
+          cellAngleSpan - 0.016
+        );
+        sectorFlashGeo.rotateX(-Math.PI / 2);
+        sectorFlashGeo.scale(1, 1, -1);
+        const sectorFlashMat = new THREE.MeshBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.0,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const sectorFlashMesh = new THREE.Mesh(sectorFlashGeo, sectorFlashMat);
+        sectorFlashMesh.position.y = 0.03;
+        nakshatraGroup.add(sectorFlashMesh);
+
+        nakshatraCells.push({
+          index: i,
+          name: NAKSHATRA_NAMES[i],
+          midAngle: midTheta,
+          charge: 0.015,
+          freqShift: 0.75 + 0.55 * ((i * 7) % 11) / 10,
+          baseTint,
+          mesh: segMesh,
+          nodeMarker,
+          laserLine,
+          sectorFlashMesh,
+          sectorFlashMat,
+          exciteFlash: 0,
+          relaxFlash: 0,
+          relaxPending: false,
+        });
+      }
+
+      const vernierGeo = new THREE.BufferGeometry().setFromPoints(vernierTickPts);
+      nakshatraGroup.add(
+        new THREE.LineSegments(
+          vernierGeo,
+          new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.45 })
+        )
+      );
+
+      // =========================================================================
+      // 8. OUTER LAYER: FIVE DELOCALIZED ELECTRON-CLOUD & ORBITAL-LOBE GRAHAS
+      // =========================================================================
+      const grahasGroup = new THREE.Group();
+      enginePlane.add(grahasGroup);
+
+      const grahaConfigs = [
+        {
+          id: 'budha',
+          label: 'BUDHA',
+          radius: RADII.budha,
+          arcSpan: 1.06,
+          angularSpeed: 0.92,
+          inclinationX: 0.06,
+          inclinationZ: -0.04,
+          initialAngle: 0.8,
+          colorHex: 0x22c55e,
+          emissiveHex: 0x10b981,
+          hotColorHex: 0xbbf7d0,
+          hotEmissiveHex: 0x6ee7b7,
+          hotGlowInnerHex: 0xdcfce7,
+          hotGlowOuterHex: 0x4ade80,
+          perturbGain: 0.58,
+          orbitalType: 'd',
+          cloudCount: 165,
+          dischargeStyle: 'conduit',
+          dischargeThreshold: 0.58,
+          harmonicFreq: 36.0,
+          roleDesc: 'Delocalized d-orbital probability lobes & emerald electron cloud densifying toward the active leading sector.',
+          outputDesc: 'Discharges a coherent green plasma conduit & quantized flux packets inward onto Prithwi.',
+        },
+        {
+          id: 'mangala',
+          label: 'MAṄGALA',
+          radius: RADII.mangala,
+          arcSpan: 1.12,
+          angularSpeed: 0.70,
+          inclinationX: -0.08,
+          inclinationZ: 0.05,
+          initialAngle: 2.3,
+          colorHex: 0xef4444,
+          emissiveHex: 0xf97316,
+          hotColorHex: 0xfecdd3,
+          hotEmissiveHex: 0xfed7aa,
+          hotGlowInnerHex: 0xffe4e6,
+          hotGlowOuterHex: 0xfb7185,
+          perturbGain: 0.66,
+          orbitalType: 'p',
+          cloudCount: 175,
+          dischargeStyle: 'conduit',
+          dischargeThreshold: 0.68,
+          harmonicFreq: 32.0,
+          roleDesc: 'Delocalized p-orbital lobes & crimson/amber electron-cloud fluctuations concentrating along the leading sector.',
+          outputDesc: 'Discharges a high-velocity phase-locked conduit & spark packets inward onto Prithwi.',
+        },
+        {
+          id: 'brihaspati',
+          label: 'BṚHASPATI',
+          radius: RADII.brihaspati,
+          arcSpan: 1.32,
+          angularSpeed: 0.46,
+          inclinationX: 0.04,
+          inclinationZ: 0.06,
+          initialAngle: 4.1,
+          colorHex: 0xfacc15,
+          emissiveHex: 0xeab308,
+          hotColorHex: 0xfef9c3,
+          hotEmissiveHex: 0xfef08a,
+          hotGlowInnerHex: 0xfffbeb,
+          hotGlowOuterHex: 0xfde047,
+          perturbGain: 0.74,
+          orbitalType: 's',
+          cloudCount: 190,
+          dischargeStyle: 'conduit',
+          dischargeThreshold: 0.74,
+          harmonicFreq: 22.0,
+          roleDesc: 'Broad s-harmonic probability envelope & golden electron cloud integrating wide-band field resonance.',
+          outputDesc: 'Discharges a coherent golden-yellow plasma conduit & quantized packets inward onto Prithwi.',
+        },
+        {
+          id: 'shukra',
+          label: 'ŚUKRA',
+          radius: RADII.shukra,
+          arcSpan: 1.28,
+          angularSpeed: 0.58,
+          inclinationX: -0.09,
+          inclinationZ: -0.06,
+          initialAngle: 5.2,
+          colorHex: 0x38bdf8,
+          emissiveHex: 0x0284c7,
+          hotColorHex: 0xe0f2fe,
+          hotEmissiveHex: 0xbae6fd,
+          hotGlowInnerHex: 0xf0f9ff,
+          hotGlowOuterHex: 0x7dd3fc,
+          perturbGain: 0.64,
+          orbitalType: 'd',
+          cloudCount: 185,
+          dischargeStyle: 'conduit',
+          dischargeThreshold: 0.70,
+          harmonicFreq: 28.0,
+          roleDesc: 'Quadrature d-orbital interference lobes & sky-blue electron cloud densifying toward the leading wave front.',
+          outputDesc: 'Discharges a phase-locked sky-blue conduit & quantized packets inward onto Prithwi.',
+        },
+        {
+          id: 'shani',
+          label: 'ŚANI',
+          radius: RADII.shani,
+          arcSpan: 1.38,
+          angularSpeed: 0.28,
+          inclinationX: 0.11,
+          inclinationZ: -0.07,
+          initialAngle: 3.3,
+          colorHex: 0x8b5cf6,
+          emissiveHex: 0x7c3aed,
+          hotColorHex: 0xede9fe,
+          hotEmissiveHex: 0xddd6fe,
+          hotGlowInnerHex: 0xf5f3ff,
+          hotGlowOuterHex: 0xc4b5fd,
+          perturbGain: 0.78,
+          orbitalType: 'p',
+          cloudCount: 230,
+          dischargeStyle: 'conduit',
+          dischargeThreshold: 0.82,
+          harmonicFreq: 18.0,
+          roleDesc: 'Extended violet electron-cloud distribution & harmonic probability lobes with soft quantum edge uncertainty.',
+          outputDesc: 'Discharges a coherent violet plasma conduit & quantized flux packets inward onto Prithwi.',
+        },
+      ];
+
+      const grahaEntities = grahaConfigs.map((cfg) => {
+        const orbitPlane = new THREE.Group();
+        orbitPlane.rotation.x = cfg.inclinationX;
+        orbitPlane.rotation.z = cfg.inclinationZ;
+        grahasGroup.add(orbitPlane);
+
+        const pivot = new THREE.Group();
+        orbitPlane.add(pivot);
+
+        const hitMesh = createRaycastHitSpine(cfg.radius, cfg.arcSpan, cfg.id);
+        pivot.add(hitMesh);
+        clickableMeshes.push(hitMesh);
+
+        const lobeCoreColor = new THREE.Color(cfg.colorHex).lerp(new THREE.Color(0xffffff), 0.35);
+        const lobeFringeColor = new THREE.Color(cfg.emissiveHex).lerp(new THREE.Color(0x090d1a), 0.45);
+
+        const lobeMat = createOrbitalLobeShaderMaterial(
+          lobeCoreColor.getHex(),
+          lobeFringeColor.getHex(),
+          cfg.orbitalType,
+          0.34
+        );
+        const lobeMesh = new THREE.Mesh(
+          createOrbitalProbabilityLobeGeometry(
+            cfg.radius,
+            cfg.arcSpan,
+            0.25,
+            0.48,
+            0.36,
+            cfg.orbitalType,
+            60,
+            26
+          ),
+          lobeMat
+        );
+        pivot.add(lobeMesh);
+
+        const cloudData = createElectronCloudPointData(
+          cfg.cloudCount,
+          cfg.arcSpan,
+          cfg.radius,
+          0.62,
+          0.44,
+          1.8
+        );
+        const cloudMat = new THREE.PointsMaterial({
+          color: cfg.colorHex,
+          map: glowSpriteTex,
+          size: cfg.orbitalType === 's' ? 0.33 : 0.29,
+          transparent: true,
+          opacity: 0.84,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          sizeAttenuation: true,
+        });
+        const cloudPoints = new THREE.Points(cloudData.geo, cloudMat);
+        pivot.add(cloudPoints);
+
+        const glowMat = createOuterGlowMaterial(cfg.colorHex, cfg.emissiveHex, 0.36);
+        const glowMesh = new THREE.Mesh(
+          createOrbitalProbabilityLobeGeometry(
+            cfg.radius,
+            cfg.arcSpan,
+            0.32,
+            0.66,
+            0.50,
+            's',
+            52,
+            22
+          ),
+          glowMat
+        );
+        pivot.add(glowMesh);
+
+        const headTheta = cfg.arcSpan * 0.5;
+        const headLocalPos = new THREE.Vector3(
+          Math.cos(headTheta) * cfg.radius,
+          0,
+          Math.sin(headTheta) * cfg.radius
+        );
+
+        const headSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowSpriteTex,
+            color: cfg.colorHex,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            opacity: 0.90,
+          })
+        );
+        headSprite.position.copy(headLocalPos);
+        headSprite.scale.set(1.5, 1.5, 1.0);
+        pivot.add(headSprite);
+
+        return {
+          ...cfg,
+          orbitPlane,
+          pivot,
+          mesh: hitMesh,
+          lobeMesh,
+          lobeMat,
+          cloudData,
+          cloudMat,
+          cloudPoints,
+          glowMesh,
+          glowMat,
+          headSprite,
+          baseColorObj: new THREE.Color(cfg.colorHex),
+          hotColorObj: new THREE.Color(cfg.hotColorHex),
+          baseEmissiveObj: new THREE.Color(cfg.emissiveHex),
+          hotEmissiveObj: new THREE.Color(cfg.hotEmissiveHex),
+          baseLobeCoreObj: lobeCoreColor.clone(),
+          hotLobeCoreObj: new THREE.Color(cfg.hotGlowInnerHex),
+          baseLobeFringeObj: lobeFringeColor.clone(),
+          hotLobeFringeObj: new THREE.Color(cfg.colorHex),
+          baseGlowInnerObj: new THREE.Color(cfg.colorHex),
+          hotGlowInnerObj: new THREE.Color(cfg.hotGlowInnerHex),
+          baseGlowOuterObj: new THREE.Color(cfg.emissiveHex),
+          hotGlowOuterObj: new THREE.Color(cfg.hotGlowOuterHex),
+          angle: cfg.initialAngle,
+          charge: 0.25,
+          exciteFlash: 0,
+          relaxFlash: 0,
+          relaxPending: false,
+          liveWorldPos: new THREE.Vector3(),
+        };
+      });
+
+      // =========================================================================
+      // 9. PROJECTED 3D SPATIAL LABELS
+      // =========================================================================
+      const spatialOverlay = document.getElementById('spatialOverlay');
+      const floatingLabels = [];
+
+      function registerLabel(text, styleClass, initialPos = new THREE.Vector3()) {
+        const el = document.createElement('div');
+        el.className = `node-label ${styleClass}`;
+        el.textContent = text;
+        spatialOverlay.appendChild(el);
+        const obj = { el, pos: initialPos.clone() };
+        floatingLabels.push(obj);
+        return obj;
+      }
+
+      registerLabel(
+        'PRITHWI',
+        'border border-emerald-400/50 bg-slate-950/80 text-emerald-200',
+        new THREE.Vector3(0, 1.9, 0)
+      );
+      const suryaLabel = registerLabel(
+        'SŪRYA',
+        'border border-amber-400/60 bg-amber-950/80 text-amber-200'
+      );
+      const chandraLabel = registerLabel(
+        'CHANDRA',
+        'border border-slate-300/60 bg-slate-900/85 text-white'
+      );
+      registerLabel(
+        'NAKṢATRA STATOR (27)',
+        'border border-cyan-400/45 bg-slate-950/75 text-cyan-200',
+        new THREE.Vector3(0, 0.3, RADII.nakshatraOuter)
+      );
+
+      const grahaLabels = {};
+      grahaEntities.forEach((g) => {
+        const colorMap = {
+          budha: 'border-green-400/60 bg-green-950/80 text-green-200',
+          mangala: 'border-rose-400/60 bg-rose-950/80 text-rose-200',
+          brihaspati: 'border-yellow-400/60 bg-yellow-950/80 text-yellow-200',
+          shukra: 'border-sky-400/60 bg-sky-950/80 text-sky-200',
+          shani: 'border-violet-400/60 bg-violet-950/80 text-violet-200',
+        };
+        grahaLabels[g.id] = registerLabel(g.label, `border ${colorMap[g.id]}`);
+      });
+
+      const _projVec = new THREE.Vector3();
+      function updateSpatialLabels() {
+        if (!state.visLabels) {
+          floatingLabels.forEach((l) => (l.el.style.opacity = '0'));
+          return;
+        }
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+
+        floatingLabels.forEach((item) => {
+          _projVec.copy(item.pos).project(camera);
+          if (_projVec.z > 1) {
+            item.el.style.opacity = '0';
+            return;
+          }
+          const x = (_projVec.x * 0.5 + 0.5) * w;
+          const y = (-_projVec.y * 0.5 + 0.5) * h;
+          const inside = x > 20 && x < w - 20 && y > 20 && y < h - 20;
+          item.el.style.left = `${x.toFixed(1)}px`;
+          item.el.style.top = `${y.toFixed(1)}px`;
+          item.el.style.opacity = inside ? '0.92' : '0';
+        });
+      }
+
+      // =========================================================================
+      // 10. RAYCAST HOVER PROBE & CLICK SELECTION
+      // =========================================================================
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+      let pointerDownPos = { x: 0, y: 0 };
+
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        let hoveredCell = null;
+        if (hits.length > 0 && hits[0].object.userData && hits[0].object.userData.inspectId === 'nakshatra') {
+          hoveredCell = hits[0].object.userData.cellIndex;
+        }
+        state.hoveredNakshatraIdx = hoveredCell;
+      });
+
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        pointerDownPos = { x: e.clientX, y: e.clientY };
+      });
+
+      renderer.domElement.addEventListener('pointerup', (e) => {
+        const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (moveDist > 6) return;
+
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        if (hits.length > 0) {
+          const hitData = hits[0].object.userData;
+          if (hitData && hitData.inspectId) {
+            state.selectedId = hitData.inspectId;
+            if (hitData.inspectId === 'nakshatra' && typeof hitData.cellIndex === 'number') {
+              state.selectedNakshatraIdx = hitData.cellIndex;
+            }
+            syncInspectorPills();
+          }
+        }
+      });
+
+      // =========================================================================
+      // 11. HUD CONTROLS, STATOR PROBE & INSPECTOR SYNC
+      // =========================================================================
+      const dom = {
+        simSpeedSlider: document.getElementById('simSpeedSlider'),
+        suryaIntensitySlider: document.getElementById('suryaIntensitySlider'),
+        chandraIntervalSlider: document.getElementById('chandraIntervalSlider'),
+        phaseOffsetSlider: document.getElementById('phaseOffsetSlider'),
+        simSpeedVal: document.getElementById('simSpeedVal'),
+        suryaIntensityVal: document.getElementById('suryaIntensityVal'),
+        chandraIntervalVal: document.getElementById('chandraIntervalVal'),
+        phaseOffsetVal: document.getElementById('phaseOffsetVal'),
+        phaseStateLabel: document.getElementById('phaseStateLabel'),
+        playPauseBtn: document.getElementById('playPauseBtn'),
+        resetSimBtn: document.getElementById('resetSimBtn'),
+        resetViewBtn: document.getElementById('resetViewBtn'),
+        hudToggleBtn: document.getElementById('hudToggleBtn'),
+        hudPanel: document.getElementById('hudPanel'),
+
+        visSuryaWaves: document.getElementById('visSuryaWaves'),
+        visChandra: document.getElementById('visChandra'),
+        visNakshatra: document.getElementById('visNakshatra'),
+        visGrahas: document.getElementById('visGrahas'),
+        visLabels: document.getElementById('visLabels'),
+
+        nakResModeBadge: document.getElementById('nakResModeBadge'),
+        nakResRatio: document.getElementById('nakResRatio'),
+        nakResDeltaPhi: document.getElementById('nakResDeltaPhi'),
+        nakResFactor: document.getElementById('nakResFactor'),
+        nakResDetail: document.getElementById('nakResDetail'),
+
+        inspName: document.getElementById('inspName'),
+        inspAngle: document.getElementById('inspAngle'),
+        inspChargePct: document.getElementById('inspChargePct'),
+        inspChargeBar: document.getElementById('inspChargeBar'),
+        inspRole: document.getElementById('inspRole'),
+        inspOutput: document.getElementById('inspOutput'),
+        inspQuantifiedFlux: document.getElementById('inspQuantifiedFlux'),
+        inspPhaseTelemetry: document.getElementById('inspPhaseTelemetry'),
+      };
+
+      function updatePhaseModeLabel() {
+        const deg = state.phaseOffsetDeg;
+        const rad = (deg * Math.PI) / 180;
+        const c = Math.cos(rad * 0.5);
+        if (Math.abs(c) > 0.82) {
+          dom.phaseStateLabel.textContent = 'Constructive Peak';
+          dom.phaseStateLabel.className = 'text-emerald-300';
+        } else if (Math.abs(c) < 0.22) {
+          dom.phaseStateLabel.textContent = 'Standing Nodal';
+          dom.phaseStateLabel.className = 'text-rose-300';
+        } else {
+          dom.phaseStateLabel.textContent = 'Partial Interference';
+          dom.phaseStateLabel.className = 'text-cyan-300';
+        }
+      }
+
+      function updateNakshatraResonanceReadout() {
+        const idx =
+          typeof state.hoveredNakshatraIdx === 'number'
+            ? state.hoveredNakshatraIdx
+            : state.selectedNakshatraIdx;
+        const cell = nakshatraCells[idx] || nakshatraCells[0];
+        const deltaPhiRad = (state.phaseOffsetDeg * Math.PI) / 180;
+        const standingCoupling = Math.cos(cell.midAngle * 13.5 + deltaPhiRad * 0.5);
+        const resonanceScore = Math.min(
+          1.0,
+          Math.max(0.05, Math.abs(standingCoupling) * 0.55 + cell.charge * 0.45)
+        );
+        const isAntinode = Math.abs(standingCoupling) >= 0.5;
+
+        dom.nakResModeBadge.textContent = `${typeof state.hoveredNakshatraIdx === 'number' ? 'HOVER' : 'SEL'} #${cell.index + 1} • ${cell.name.toUpperCase()}`;
+        dom.nakResRatio.textContent = `${cell.freqShift.toFixed(2)}×`;
+        dom.nakResDeltaPhi.textContent = `${state.phaseOffsetDeg}°`;
+        dom.nakResFactor.textContent = resonanceScore.toFixed(2);
+        dom.nakResDetail.textContent = `Azimuth ${((normalizeAngle(cell.midAngle) * 180) / Math.PI).toFixed(1)}° • ${
+          isAntinode ? 'Antinode Coupling' : 'Nodal Attenuation'
+        } • Charge ${Math.round(cell.charge * 100)}%`;
+      }
+
+      function syncInspectorPills() {
+        document.querySelectorAll('.comp-pill').forEach((pill) => {
+          const active = pill.dataset.selectId === state.selectedId;
+          pill.classList.toggle('border-sky-400', active);
+          pill.classList.toggle('bg-sky-500/25', active);
+          if (pill.dataset.selectId === 'nakshatra') {
+            pill.textContent = `Nakṣatra #${state.selectedNakshatraIdx + 1}`;
+          }
+        });
+      }
+
+      function updateInspectorReadout() {
+        const id = state.selectedId;
+        let title = '';
+        let angleDeg = 0;
+        let chargePct = 0;
+        let barColor = 'bg-emerald-400';
+        let titleColor = 'text-emerald-300';
+        let role = '';
+        let output = '';
+        let sampleX = 0;
+        let sampleZ = 0;
+
+        if (id === 'prithwi') {
+          title = 'PRITHWI (CENTRAL HARMONIC CORE)';
+          angleDeg = 0;
+          chargePct = Math.round(prithwiEnergyAccumulator * 100);
+          barColor = 'bg-emerald-400';
+          titleColor = 'text-emerald-300';
+          role = 'Stationary harmonic core at (0,0,0) coupled to multi-node Δφ standing waves and inward plasma conduits.';
+          output = 'Quantifiable energy transfer E_transfer drives standing-wave surface modes and expanding impact rings.';
+          sampleX = RADII.prithwi * 1.15;
+          sampleZ = 0;
+        } else if (id === 'surya') {
+          title = `SŪRYA + Δφ NODE (${state.phaseOffsetDeg}°)`;
+          angleDeg = Math.round((normalizeAngle(suryaAngle) * 180) / Math.PI);
+          chargePct = Math.min(100, Math.round((state.suryaIntensity / 180) * 100));
+          barColor = 'bg-amber-400';
+          titleColor = 'text-amber-300';
+          role = 'Primary plasma arc & phase-offset Δφ harmonic driver emitting volumetric probability-envelope wave fronts.';
+          output = 'Drives coupled multi-node wave superposition with constructive/destructive interference into Chandra, Nakṣatras & Grahas.';
+          sampleX = Math.cos(suryaAngle) * RADII.surya;
+          sampleZ = Math.sin(suryaAngle) * RADII.surya;
+        } else if (id === 'chandra') {
+          title = 'CHANDRA (p-LOBE PROBABILITY CLOUD)';
+          angleDeg = Math.round((normalizeAngle(chandraState.angle) * 180) / Math.PI);
+          chargePct = Math.round(chandraState.charge * 100);
+          barColor = 'bg-slate-100';
+          titleColor = 'text-slate-100';
+          role = 'Delocalized p-orbital probability lobes & silver-white electron cloud charging from multi-node superposition.';
+          output = `At ${state.chandraThreshold}% charge threshold, discharges a coherent conduit & quantized packets onto Prithwi.`;
+          sampleX = Math.cos(chandraState.angle) * RADII.chandra;
+          sampleZ = Math.sin(chandraState.angle) * RADII.chandra;
+        } else if (id === 'nakshatra') {
+          const cell = nakshatraCells[state.selectedNakshatraIdx] || nakshatraCells[0];
+          title = `NAKṢATRA #${cell.index + 1}: ${cell.name.toUpperCase()}`;
+          angleDeg = Math.round((normalizeAngle(cell.midAngle) * 180) / Math.PI);
+          chargePct = Math.round(cell.charge * 100);
+          barColor = 'bg-cyan-300';
+          titleColor = 'text-cyan-300';
+          role = `Stationary stator cell (f = ${cell.freqShift.toFixed(2)}×) with azimuthal vernier ticks & nodal markers.`;
+          output = 'Emits a continuous pale inward laser ray onto Prithwi scaled by local wave-field resonance.';
+          sampleX = Math.cos(cell.midAngle) * RADII.nakshatraOuter;
+          sampleZ = Math.sin(cell.midAngle) * RADII.nakshatraOuter;
+        } else {
+          const g = grahaEntities.find((item) => item.id === id) || grahaEntities[0];
+          title = `${g.label} (${g.orbitalType.toUpperCase()}-ORBITAL CLOUD)`;
+          angleDeg = Math.round((normalizeAngle(g.angle) * 180) / Math.PI);
+          chargePct = Math.round(g.charge * 100);
+          role = g.roleDesc;
+          output = g.outputDesc;
+          sampleX = Math.cos(g.angle) * g.radius;
+          sampleZ = Math.sin(g.angle) * g.radius;
+
+          const styleMap = {
+            budha: ['bg-green-400', 'text-green-300'],
+            mangala: ['bg-rose-500', 'text-rose-300'],
+            brihaspati: ['bg-yellow-300', 'text-yellow-300'],
+            shukra: ['bg-sky-400', 'text-sky-300'],
+            shani: ['bg-violet-400', 'text-violet-300'],
+          };
+          [barColor, titleColor] = styleMap[g.id] || ['bg-sky-400', 'text-sky-300'];
+        }
+
+        const deltaPhiRad = (state.phaseOffsetDeg * Math.PI) / 180;
+        const fieldSample = evaluateMultiNodeField(
+          sampleX,
+          sampleZ,
+          state.simTime,
+          deltaPhiRad,
+          state.suryaIntensity / 100
+        );
+        const phaseDeg = Math.round((fieldSample.phaseRad * 180) / Math.PI);
+
+        const activeCouplerCount =
+          (chandraState.charge > 0.35 ? 1 : 0) +
+          nakshatraCells.filter((c) => c.charge > 0.35).length +
+          grahaEntities.filter((g) => g.charge > 0.35).length;
+
+        dom.inspName.textContent = title;
+        dom.inspName.className = `font-mono text-xs font-bold ${titleColor}`;
+        dom.inspAngle.textContent = `${angleDeg}°`;
+        dom.inspChargePct.textContent = `${chargePct}%`;
+        dom.inspChargeBar.style.width = `${chargePct}%`;
+        dom.inspChargeBar.className = `h-full rounded-full transition-all duration-100 ${barColor}`;
+        dom.inspRole.textContent = role;
+        dom.inspOutput.textContent = output;
+        dom.inspQuantifiedFlux.textContent = `Harmonic Field Energy: ${(prithwiEnergyAccumulator * 100).toFixed(1)}% • Last E_transfer: +${state.lastQuantumDelta.toFixed(3)} • Total: ${state.cumulativeQuantumEnergy.toFixed(3)}`;
+        dom.inspPhaseTelemetry.textContent = `ψ: ${fieldSample.psi >= 0 ? '+' : ''}${fieldSample.psi.toFixed(2)} • φ: ${phaseDeg}° • Δφ Align: ${fieldSample.alignment.toFixed(2)} • Active Couplers: ${activeCouplerCount} (Perturb ${fieldSample.coupledPerturb >= 0 ? '+' : ''}${fieldSample.coupledPerturb.toFixed(2)})`;
+      }
+
+      dom.simSpeedSlider.addEventListener('input', (e) => {
+        state.simSpeed = Number(e.target.value);
+        dom.simSpeedVal.textContent = `${state.simSpeed.toFixed(2)}×`;
+      });
+
+      dom.suryaIntensitySlider.addEventListener('input', (e) => {
+        state.suryaIntensity = Number(e.target.value);
+        dom.suryaIntensityVal.textContent = `${state.suryaIntensity}%`;
+        const norm = state.suryaIntensity / 100;
+        suryaUniforms.uIntensity.value = norm;
+      });
+
+      dom.chandraIntervalSlider.addEventListener('input', (e) => {
+        state.chandraThreshold = Number(e.target.value);
+        dom.chandraIntervalVal.textContent = `${state.chandraThreshold}%`;
+      });
+
+      dom.phaseOffsetSlider.addEventListener('input', (e) => {
+        state.phaseOffsetDeg = Number(e.target.value);
+        dom.phaseOffsetVal.textContent = `${state.phaseOffsetDeg}°`;
+        const rad = (state.phaseOffsetDeg * Math.PI) / 180;
+        suryaUniforms.uDeltaPhi.value = rad;
+        prithwiUniforms.uDeltaPhi.value = rad;
+        updatePhaseModeLabel();
+      });
+
+      dom.playPauseBtn.addEventListener('click', () => {
+        state.isRunning = !state.isRunning;
+        dom.playPauseBtn.textContent = state.isRunning ? 'Pause' : 'Resume';
+      });
+
+      dom.resetSimBtn.addEventListener('click', () => {
+        state.simSpeed = DEFAULTS.simSpeed;
+        state.suryaIntensity = DEFAULTS.suryaIntensity;
+        state.chandraThreshold = DEFAULTS.chandraThreshold;
+        state.phaseOffsetDeg = DEFAULTS.phaseOffsetDeg;
+
+        dom.simSpeedSlider.value = String(DEFAULTS.simSpeed);
+        dom.suryaIntensitySlider.value = String(DEFAULTS.suryaIntensity);
+        dom.chandraIntervalSlider.value = String(DEFAULTS.chandraThreshold);
+        dom.phaseOffsetSlider.value = String(DEFAULTS.phaseOffsetDeg);
+
+        dom.simSpeedVal.textContent = '1.00×';
+        dom.suryaIntensityVal.textContent = '100%';
+        dom.chandraIntervalVal.textContent = '75%';
+        dom.phaseOffsetVal.textContent = '120°';
+
+        const rad = (state.phaseOffsetDeg * Math.PI) / 180;
+        suryaUniforms.uIntensity.value = 1.0;
+        suryaUniforms.uDeltaPhi.value = rad;
+        prithwiUniforms.uDeltaPhi.value = rad;
+        updatePhaseModeLabel();
+      });
+
+      document.querySelectorAll('.view-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyCameraPreset(btn.dataset.view));
+      });
+
+      dom.resetViewBtn.addEventListener('click', () => applyCameraPreset('oblique'));
+
+      document.querySelectorAll('.comp-pill').forEach((pill) => {
+        pill.addEventListener('click', () => {
+          state.selectedId = pill.dataset.selectId;
+          syncInspectorPills();
+          updateInspectorReadout();
+        });
+      });
+
+      dom.visSuryaWaves.addEventListener('change', (e) => {
+        state.visSuryaWaves = e.target.checked;
+        waveFrontGroup.visible = state.visSuryaWaves;
+      });
+
+      dom.visChandra.addEventListener('change', (e) => {
+        state.visChandra = e.target.checked;
+        chandraPivot.visible = state.visChandra;
+      });
+
+      dom.visNakshatra.addEventListener('change', (e) => {
+        state.visNakshatra = e.target.checked;
+        nakshatraGroup.visible = state.visNakshatra;
+        polarRigGroup.visible = state.visNakshatra;
+      });
+
+      dom.visGrahas.addEventListener('change', (e) => {
+        state.visGrahas = e.target.checked;
+        grahasGroup.visible = state.visGrahas;
+      });
+
+      dom.visLabels.addEventListener('change', (e) => {
+        state.visLabels = e.target.checked;
+      });
+
+      let hudOpen = true;
+      dom.hudToggleBtn.addEventListener('click', () => {
+        hudOpen = !hudOpen;
+        dom.hudPanel.style.transform = hudOpen ? 'translateX(0)' : 'translateX(112%)';
+        dom.hudToggleBtn.setAttribute('aria-expanded', String(hudOpen));
+      });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // =========================================================================
+      // 12. MAIN SIMULATION & RENDER LOOP (ZERO PER-FRAME VECTOR ALLOCATIONS)
+      // =========================================================================
+      const _tmpWorldPos = new THREE.Vector3();
+      const _tmpLocalOrigin = new THREE.Vector3();
+      const _targetZero = new THREE.Vector3(0, 0, 0);
+      const _dir = new THREE.Vector3();
+      const _perp = new THREE.Vector3();
+      const _up = new THREE.Vector3(0, 1, 0);
+      const _basePtA = new THREE.Vector3();
+      const _basePtB = new THREE.Vector3();
+      const _conduitMid = new THREE.Vector3();
+      const _labelOffset = new THREE.Vector3();
+
+      const HUD_DOM_UPDATE_INTERVAL_SEC = 1 / 12; // ~12 Hz (~83 ms) for HUD & 3D spatial labels
+      let hudDomTimer = HUD_DOM_UPDATE_INTERVAL_SEC;
+      let lastFrameTime = performance.now();
+
+      emitWaveFront();
+
+      function animate(now) {
+        window.requestAnimationFrame(animate);
+
+        const rawDt = Math.min(0.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        const dt = state.isRunning ? rawDt * state.simSpeed : 0;
+
+        if (dt > 0) {
+          state.simTime += dt;
+          const t = state.simTime;
+          const intensityFactor = state.suryaIntensity / 100;
+          const deltaPhiRad = (state.phaseOffsetDeg * Math.PI) / 180;
+
+          orbitDensityUniforms.uTime.value = t;
+          orbitDensityUniforms.uDeltaPhi.value = deltaPhiRad;
+          orbitDensityUniforms.uIntensity.value = intensityFactor;
+
+          // 1. Update Prithwi Core shader & impact pulse decay
+          prithwiUniforms.uTime.value = t;
+          coronaUniforms.uTime.value = t;
+          prithwiUniforms.uImpactPulse.value = Math.max(0, prithwiUniforms.uImpactPulse.value - dt * 1.85);
+          coronaUniforms.uImpactPulse.value = prithwiUniforms.uImpactPulse.value;
+          prithwiEnergyAccumulator = Math.max(0.45, prithwiEnergyAccumulator - dt * 0.04);
+          prithwiUniforms.uChargeLevel.value = prithwiEnergyAccumulator;
+          coronaUniforms.uChargeLevel.value = prithwiEnergyAccumulator;
+          prithwiCorona.scale.setScalar(
+            1.0 + 0.05 * Math.sin(t * 3.0) + prithwiUniforms.uImpactPulse.value * 0.12
+          );
+
+          impactRings.forEach((ring) => {
+            if (ring.life > 0) {
+              ring.life = Math.max(0, ring.life - dt);
+              const prog = 1 - ring.life / ring.maxLife;
+              ring.mesh.scale.setScalar(1.0 + prog * 1.55);
+              ring.mesh.material.opacity = (1 - prog) * 0.76;
+            }
+          });
+
+          // 2. Revolve Sūrya & Update Multi-Node Interference Field
+          suryaAngle = normalizeAngle(suryaAngle + dt * 1.18);
+          suryaPivot.rotation.y = -suryaAngle;
+
+          const emitInterval = Math.max(0.32, 0.82 / Math.max(0.45, Math.min(1.8, intensityFactor)));
+          const emitCycleProgress = Math.min(1.0, waveEmitTimer / emitInterval);
+          const suryaPrePulse = Math.pow(Math.max(0.0, (emitCycleProgress - 0.58) / 0.42), 1.6);
+          const suryaIntensityTemp = Math.min(1.0, Math.max(0.0, (intensityFactor - 0.9) / 0.9));
+          const suryaColorShift = Math.min(1.0, suryaPrePulse * 0.72 + suryaIntensityTemp * 0.45);
+
+          suryaUniforms.uTime.value = t;
+          suryaUniforms.uSurgeTemp.value = suryaColorShift;
+          suryaGlowMat.uniforms.uTime.value = t;
+          suryaGlowMat.uniforms.uCharge.value = Math.min(1.0, intensityFactor * 0.75 + suryaColorShift * 0.35);
+          suryaGlowMat.uniforms.uInnerColor.value.lerpColors(
+            SURYA_PALETTE.glowInnerBase,
+            SURYA_PALETTE.glowInnerHot,
+            suryaColorShift
+          );
+          suryaGlowMat.uniforms.uOuterColor.value.lerpColors(
+            SURYA_PALETTE.glowOuterBase,
+            SURYA_PALETTE.glowOuterHot,
+            suryaColorShift
+          );
+          suryaFlameMat.color.lerpColors(SURYA_PALETTE.flameBase, SURYA_PALETTE.flameHot, suryaColorShift);
+          suryaEmberMat.color.lerpColors(SURYA_PALETTE.emberBase, SURYA_PALETTE.emberHot, suryaColorShift);
+          suryaHeadMesh.material.color.lerpColors(
+            SURYA_PALETTE.emberBase,
+            SURYA_PALETTE.emberHot,
+            suryaColorShift
+          );
+          suryaHeadSprite.material.color.lerpColors(
+            SURYA_PALETTE.flameBase,
+            SURYA_PALETTE.emberHot,
+            suryaColorShift
+          );
+
+          _fieldSampleNodePos[0].set(
+            Math.cos(suryaAngle) * RADII.surya,
+            Math.sin(suryaAngle) * RADII.surya
+          );
+          _fieldSampleNodeAmp[0] = intensityFactor;
+          _fieldSampleNodePhase[0] = 0.0;
+          _fieldSampleNodePerturb[0] = 0.25 * intensityFactor;
+
+          // Revolve Chandra & Update Secondary Node [1]
+          chandraState.angle = normalizeAngle(chandraState.angle + dt * chandraState.angularSpeed);
+          chandraPivot.rotation.y = -chandraState.angle;
+
+          _fieldSampleNodePos[1].set(
+            Math.cos(chandraState.angle) * RADII.chandra,
+            Math.sin(chandraState.angle) * RADII.chandra
+          );
+          _fieldSampleNodeAmp[1] = 0.35 + chandraState.charge * 0.85;
+          _fieldSampleNodePhase[1] = deltaPhiRad * 0.5;
+          const chandraPerturb = chandraState.charge * 0.72 + chandraState.flashTimer * 0.35;
+          _fieldSampleNodePerturb[1] = chandraPerturb;
+
+          // Update Nakṣatra Secondary Nodes [2..4]
+          for (let nIdx = 0; nIdx < 3; nIdx++) {
+            const cell = nakshatraCells[(nIdx * 9) % CELL_COUNT];
+            _fieldSampleNodePos[2 + nIdx].set(
+              Math.cos(cell.midAngle) * RADII.nakshatraOuter,
+              Math.sin(cell.midAngle) * RADII.nakshatraOuter
+            );
+            _fieldSampleNodeAmp[2 + nIdx] = 0.25 + cell.charge * 0.9;
+            _fieldSampleNodePhase[2 + nIdx] = cell.freqShift * deltaPhiRad;
+            const cellPerturb = cell.charge * cell.freqShift * 0.58;
+            _fieldSampleNodePerturb[2 + nIdx] = cellPerturb;
+          }
+
+          // Update Outer Graha Secondary Nodes [5..9]
+          for (let gIdx = 0; gIdx < grahaEntities.length; gIdx++) {
+            const ge = grahaEntities[gIdx];
+            _fieldSampleNodePos[5 + gIdx].set(
+              Math.cos(ge.angle) * ge.radius,
+              Math.sin(ge.angle) * ge.radius
+            );
+            _fieldSampleNodeAmp[5 + gIdx] = 0.22 + ge.charge * 0.85;
+            _fieldSampleNodePhase[5 + gIdx] = (gIdx + 1) * deltaPhiRad * 0.35;
+            const grahaPerturb = ge.charge * ge.perturbGain * 0.75;
+            _fieldSampleNodePerturb[5 + gIdx] = grahaPerturb;
+          }
+
+          // Animate Sūrya flame tongues & embers
+          for (let i = 0; i < SURYA_FLAME_TONGUE_COUNT; i++) {
+            const ft = suryaFlameSeeds[i];
+            const flick = Math.sin(t * ft.speed - ft.u * 10.0 + ft.phase);
+            const surge = Math.max(0, Math.cos(t * (ft.speed * 1.15) + ft.phase * 1.3));
+            const th0 = ft.baseTheta + flick * 0.015 * ft.taper;
+            const r0 = RADII.surya + ft.rOff;
+            const y0 = ft.yOff;
+
+            const th1 = th0 + ft.swayTheta * (0.45 + 0.55 * surge);
+            const r1 = r0 + ft.radialDart * (0.35 + 0.65 * surge) * Math.min(1.5, intensityFactor);
+            const y1 = y0 + ft.upDraft * (0.35 + 0.65 * surge);
+
+            const base = i * 6;
+            suryaFlamePositions[base] = Math.cos(th0) * r0;
+            suryaFlamePositions[base + 1] = y0;
+            suryaFlamePositions[base + 2] = Math.sin(th0) * r0;
+
+            suryaFlamePositions[base + 3] = Math.cos(th1) * r1;
+            suryaFlamePositions[base + 4] = y1;
+            suryaFlamePositions[base + 5] = Math.sin(th1) * r1;
+          }
+          suryaFlameGeo.attributes.position.needsUpdate = true;
+          suryaFlameMat.opacity = Math.min(1.0, (0.72 + 0.25 * intensityFactor) * (0.9 + 0.1 * Math.sin(t * 16.0)));
+
+          for (let i = 0; i < SURYA_EMBER_COUNT; i++) {
+            const se = suryaEmberSeeds[i];
+            const pulse = Math.sin(t * se.speed - se.u * 12.0 + se.phase);
+            const th = se.baseTheta + pulse * 0.02 * se.taper;
+            const rCur = RADII.surya + se.rOff + Math.cos(t * (se.speed * 0.85) + se.phase) * 0.08 * se.taper;
+            const yCur = se.yOff + Math.abs(pulse) * 0.12 * se.taper;
+
+            const idx = i * 3;
+            suryaEmberPositions[idx] = Math.cos(th) * rCur;
+            suryaEmberPositions[idx + 1] = yCur;
+            suryaEmberPositions[idx + 2] = Math.sin(th) * rCur;
+          }
+          suryaEmberGeo.attributes.position.needsUpdate = true;
+          suryaEmberMat.size = 0.28 + 0.10 * Math.min(1.4, intensityFactor);
+
+          suryaHeadSprite.scale.setScalar(1.65 + 0.35 * Math.sin(t * 14.0) + 0.35 * intensityFactor);
+
+          suryaHeadMesh.getWorldPosition(_tmpWorldPos);
+          _labelOffset.set(0, 0.72, 0);
+          suryaLabel.pos.copy(_tmpWorldPos).add(_labelOffset);
+
+          waveEmitTimer += dt;
+          if (waveEmitTimer >= emitInterval) {
+            waveEmitTimer -= emitInterval;
+            emitWaveFront();
+          }
+
+          // 3. Charge Chandra from Local Multi-Node Superposition & Animate Electron Cloud + Probability Lobes
+          const chandraField = evaluateMultiNodeField(
+            Math.cos(chandraState.angle) * RADII.chandra,
+            Math.sin(chandraState.angle) * RADII.chandra,
+            t,
+            deltaPhiRad,
+            intensityFactor
+          );
+          const chandraSuperGain = chandraField.intensity * (0.55 + 0.45 * Math.max(0.0, chandraField.alignment));
+          chandraState.charge = Math.min(
+            1.0,
+            Math.max(0.08, chandraState.charge - dt * 0.075 + chandraSuperGain * dt * 0.42)
+          );
+          chandraState.flashTimer = Math.max(0, chandraState.flashTimer - dt * 2.5);
+          chandraState.exciteFlash = Math.max(0, chandraState.exciteFlash - dt * 3.4);
+          if (chandraState.relaxPending && chandraState.exciteFlash < 0.35) {
+            chandraState.relaxPending = false;
+            chandraState.relaxFlash = 1.0;
+            _tmpLocalOrigin.set(
+              Math.cos(chandraState.angle) * RADII.chandra,
+              0.08,
+              Math.sin(chandraState.angle) * RADII.chandra
+            );
+            spawnInwardDischarge(
+              _tmpLocalOrigin,
+              0xf8fafc,
+              'fluid',
+              Math.max(0.35, chandraState.charge * 0.72),
+              1.15,
+              'chandra',
+              24.0,
+              0.5 + 0.5 * Math.max(0.0, chandraField.alignment)
+            );
+          }
+          chandraState.relaxFlash = Math.max(0, chandraState.relaxFlash - dt * 2.8);
+
+          const chandraThresholdNorm = state.chandraThreshold / 100;
+          const chandraProximity = Math.min(
+            1.0,
+            Math.max(0.0, (chandraState.charge / Math.max(0.35, chandraThresholdNorm) - 0.68) / 0.32)
+          );
+          const chandraTempShift = Math.min(
+            1.0,
+            Math.pow(chandraProximity, 1.45) +
+              chandraState.flashTimer * 0.45 +
+              chandraState.exciteFlash * 0.35 +
+              chandraState.relaxFlash * 0.28
+          );
+
+          const fluidBoost =
+            chandraState.charge +
+            chandraState.flashTimer * 0.65 +
+            chandraState.exciteFlash * 0.55 +
+            chandraState.relaxFlash * 0.45;
+          chandraLobeMat.uniforms.uTime.value = t;
+          chandraLobeMat.uniforms.uCharge.value = Math.min(1.0, fluidBoost);
+          chandraLobeMat.uniforms.uTempShift.value = chandraTempShift;
+          chandraLobeMat.uniforms.uExciteFlash.value = chandraState.exciteFlash;
+          chandraLobeMat.uniforms.uRelaxFlash.value = chandraState.relaxFlash;
+          chandraLobeMat.uniforms.uCoreColor.value.lerpColors(
+            CHANDRA_PALETTE.lobeCoreBase,
+            CHANDRA_PALETTE.lobeCoreHot,
+            chandraTempShift
+          );
+          chandraLobeMat.uniforms.uFringeColor.value.lerpColors(
+            CHANDRA_PALETTE.lobeFringeBase,
+            CHANDRA_PALETTE.lobeFringeHot,
+            chandraTempShift
+          );
+
+          chandraGlowMat.uniforms.uTime.value = t;
+          chandraGlowMat.uniforms.uCharge.value = Math.min(1.0, fluidBoost + chandraTempShift * 0.3);
+          chandraGlowMat.uniforms.uInnerColor.value.lerpColors(
+            CHANDRA_PALETTE.glowInnerBase,
+            CHANDRA_PALETTE.glowInnerHot,
+            chandraTempShift
+          );
+          chandraGlowMat.uniforms.uOuterColor.value.lerpColors(
+            CHANDRA_PALETTE.glowOuterBase,
+            CHANDRA_PALETTE.glowOuterHot,
+            chandraTempShift
+          );
+
+          chandraCloudMat.color.lerpColors(CHANDRA_PALETTE.cloudBase, CHANDRA_PALETTE.cloudHot, chandraTempShift);
+          chandraHeadSprite.material.color.lerpColors(
+            CHANDRA_PALETTE.cloudBase,
+            CHANDRA_PALETTE.cloudHot,
+            chandraTempShift
+          );
+          chandraHeadSprite.scale.setScalar(
+            1.35 +
+              chandraState.charge * 0.65 +
+              chandraTempShift * 0.4 +
+              chandraState.flashTimer * 0.55 +
+              chandraState.exciteFlash * 0.48 +
+              chandraState.relaxFlash * 0.34
+          );
+
+          const cArr = chandraCloudData.positions;
+          const cSeeds = chandraCloudData.seeds;
+          const chandraMorphWeight = Math.min(1.25, chandraState.exciteFlash);
+          for (let i = 0; i < CHANDRA_CLOUD_COUNT; i++) {
+            const sd = cSeeds[i];
+            const drift = Math.sin(t * sd.driftSpeed - sd.u * 9.0 + sd.phase);
+            const multiLobeWave =
+              Math.cos(sd.u * 26.0 - t * 8.2 + sd.phase) * Math.sin(sd.rOff * 11.0 + sd.yOff * 9.0);
+            const densifyPull = 0.88 + 0.12 * sd.leadingWeight - chandraState.relaxFlash * 0.03;
+            const th =
+              sd.theta +
+              sd.angJitter * densifyPull +
+              multiLobeWave * 0.055 * chandraMorphWeight * (0.3 + 0.7 * sd.leadingWeight) +
+              drift * 0.015 * sd.uncertaintySpread;
+            const rCur =
+              RADII.chandra +
+              sd.rOff * densifyPull +
+              multiLobeWave * 0.15 * chandraMorphWeight * (0.3 + 0.7 * sd.leadingWeight) +
+              Math.cos(t * sd.driftSpeed * 0.85 + sd.phase) * 0.055 * sd.uncertaintySpread;
+            const yCur =
+              sd.yOff * densifyPull +
+              Math.sin(sd.u * 22.0 + t * 7.5 + sd.phase) * 0.11 * chandraMorphWeight * (0.3 + 0.7 * sd.leadingWeight) +
+              drift * 0.045 * sd.uncertaintySpread;
+
+            const idx = i * 3;
+            cArr[idx] = Math.cos(th) * rCur;
+            cArr[idx + 1] = yCur;
+            cArr[idx + 2] = Math.sin(th) * rCur;
+          }
+          chandraCloudData.geo.attributes.position.needsUpdate = true;
+          chandraCloudMat.size = 0.28 + 0.10 * Math.min(1.5, fluidBoost);
+          chandraCloudMat.opacity = Math.min(0.92, 0.62 + 0.24 * chandraState.charge);
+
+          chandraHeadSprite.getWorldPosition(_tmpWorldPos);
+          _labelOffset.set(0, 0.65, 0);
+          chandraLabel.pos.copy(_tmpWorldPos).add(_labelOffset);
+
+          // 4. Advance Volumetric Probability-Envelope Wave Fronts & Trigger Wave-Arrival Excitation
+          for (let i = activeWaveFronts.length - 1; i >= 0; i--) {
+            const wf = activeWaveFronts[i];
+            wf.prevR = wf.r;
+            wf.r += wf.speed * (0.88 + 0.16 * Math.min(1.6, wf.perturbationGain)) * dt;
+            wf.root.visible = state.visSuryaWaves;
+            wf.root.scale.set(wf.r, 1.0, wf.r);
+
+            const lifeFrac = Math.min(1.0, Math.max(0.0, (wf.r - RADII.surya) / (RADII.maxWave - RADII.surya)));
+            const radialProbFalloff = Math.exp(-lifeFrac * 1.1) * Math.max(0, 1 - Math.pow(lifeFrac, 1.5));
+            const coupledFreq = 10.0 * wf.frequencyMod;
+            const interferenceMod =
+              0.74 + 0.26 * Math.cos(t * coupledFreq - wf.r * 1.65 + deltaPhiRad * 0.5 + wf.accumulatedPhaseShift);
+
+            wf.envelopeMat.uniforms.uTime.value = t;
+            wf.envelopeMat.uniforms.uDeltaPhi.value = deltaPhiRad;
+            wf.envelopeMat.uniforms.uPhaseShift.value = wf.accumulatedPhaseShift;
+            wf.envelopeMat.uniforms.uRadialFrac.value = lifeFrac;
+            wf.envelopeMat.uniforms.uOpacity.value = Math.min(
+              0.58,
+              radialProbFalloff * interferenceMod * (0.48 + 0.06 * wf.crossedNodesCount)
+            );
+
+            // Update delicate multi-filament harmonic crests (unit radius space scaled by wf.r)
+            const invR = 1.0 / Math.max(1.0, wf.r);
+            for (let f = 0; f < wf.filaments.length; f++) {
+              const fil = wf.filaments[f];
+              const arr = fil.posArr;
+              for (let s = 0; s < fil.ptsCount; s++) {
+                const u = s / WAVE_FILAMENT_SEGS;
+                const taper = Math.sin(u * Math.PI);
+                const th = waveFilamentBaseAngles[s];
+                const harmonicRipple =
+                  Math.sin(u * 22.0 * wf.frequencyMod - t * 9.5 + deltaPhiRad + wf.accumulatedPhaseShift + fil.harmonicPhase) *
+                  0.016 *
+                  taper;
+                const verticalRipple =
+                  Math.cos(u * 16.0 - t * 7.2 + fil.harmonicPhase) * 0.012 * taper;
+                const rUnit = 1.0 + fil.radialOffset * taper + harmonicRipple;
+                const yUnit = (fil.verticalOffset * taper + verticalRipple) * (1.0 + lifeFrac * 0.45);
+                const idx = s * 3;
+                arr[idx] = Math.cos(th) * rUnit;
+                arr[idx + 1] = yUnit;
+                arr[idx + 2] = Math.sin(th) * rUnit;
+              }
+              fil.geo.attributes.position.needsUpdate = true;
+              const centerWeight = f === 1 ? 0.76 : 0.46;
+              fil.mat.opacity = Math.min(
+                0.85,
+                radialProbFalloff * interferenceMod * centerWeight * (0.9 + 0.08 * wf.crossedNodesCount)
+              );
+            }
+
+            // Update sparse probability-cloud shimmer points along the propagating arc
+            const sArr = wf.shimmerPositions;
+            for (let p = 0; p < WAVE_SHIMMER_COUNT; p++) {
+              const sd = waveShimmerSeeds[p];
+              const drift = Math.sin(t * sd.speed - sd.u * 12.0 + sd.phase + wf.accumulatedPhaseShift);
+              const th = sd.theta + drift * 0.018 * sd.spread;
+              const rUnit = 1.0 + sd.rJitter + Math.cos(t * sd.speed * 0.8 + sd.phase) * 0.014 * sd.spread;
+              const yUnit = (sd.yJitter + drift * 0.012 * sd.spread) * (1.0 + lifeFrac * 0.5);
+              const idx = p * 3;
+              sArr[idx] = Math.cos(th) * rUnit;
+              sArr[idx + 1] = yUnit;
+              sArr[idx + 2] = Math.sin(th) * rUnit;
+            }
+            wf.shimmerGeo.attributes.position.needsUpdate = true;
+            wf.shimmerMat.size = Math.max(0.14, (0.24 - lifeFrac * 0.06) * (0.85 + 0.3 * invR * 4.0));
+            wf.shimmerMat.opacity = Math.min(0.78, radialProbFalloff * interferenceMod * 0.68);
+
+            if (!wf.chargedTargets.has('chandra') && wf.prevR <= RADII.chandra && wf.r >= RADII.chandra) {
+              if (angularDistance(wf.angle, chandraState.angle) < 1.15) {
+                wf.chargedTargets.add('chandra');
+                chandraState.charge = Math.min(1.0, chandraState.charge + 0.28 * wf.strength);
+                chandraState.flashTimer = 0.6;
+                chandraState.exciteFlash = Math.min(1.25, 0.85 + 0.35 * wf.strength);
+                chandraState.relaxPending = true;
+                applySecondaryNodeCoupling(wf, 'Chandra', chandraState.charge, 1.08, deltaPhiRad, 0xe2e8f0);
+              }
+            }
+
+            const nakMidR = (RADII.nakshatraInner + RADII.nakshatraOuter) * 0.5;
+            if (!wf.chargedTargets.has('nakshatra') && wf.prevR <= nakMidR && wf.r >= nakMidR) {
+              wf.chargedTargets.add('nakshatra');
+              let avgMod = 1.0;
+              let avgCharge = 0.0;
+              let hitCount = 0;
+              nakshatraCells.forEach((cell) => {
+                if (angularDistance(wf.angle, cell.midAngle) < 0.72) {
+                  cell.charge = Math.min(1.0, cell.charge + 0.92 * wf.strength);
+                  cell.exciteFlash = Math.min(1.25, 0.85 + 0.35 * wf.strength);
+                  cell.relaxPending = true;
+                  avgMod += cell.freqShift;
+                  avgCharge += cell.charge;
+                  hitCount++;
+                }
+              });
+              if (hitCount > 0) {
+                wf.frequencyMod = avgMod / (hitCount + 1);
+                applySecondaryNodeCoupling(
+                  wf,
+                  'Nakṣatra Stator',
+                  avgCharge / hitCount,
+                  wf.frequencyMod,
+                  deltaPhiRad,
+                  0x22d3ee
+                );
+              }
+            }
+
+            grahaEntities.forEach((g) => {
+              if (!wf.chargedTargets.has(g.id) && wf.prevR <= g.radius && wf.r >= g.radius) {
+                if (angularDistance(wf.angle, g.angle) < 1.12) {
+                  wf.chargedTargets.add(g.id);
+                  g.charge = Math.min(1.0, g.charge + 0.32 * wf.strength * wf.frequencyMod);
+                  g.exciteFlash = Math.min(1.25, 0.85 + 0.35 * wf.strength);
+                  g.relaxPending = true;
+                  applySecondaryNodeCoupling(wf, g.label, g.charge, g.perturbGain, deltaPhiRad, g.colorHex);
+                }
+              }
+            });
+
+            if (wf.r >= RADII.maxWave) {
+              wf.active = false;
+              wf.root.visible = false;
+              wf.envelopeMat.uniforms.uOpacity.value = 0;
+              for (let f = 0; f < wf.filaments.length; f++) {
+                wf.filaments[f].mat.opacity = 0;
+              }
+              wf.shimmerMat.opacity = 0;
+              activeWaveFronts.splice(i, 1);
+            }
+          }
+
+          // 5. Chandra Discharge Threshold Check
+          if (chandraState.charge >= chandraThresholdNorm) {
+            _tmpLocalOrigin.set(
+              Math.cos(chandraState.angle) * RADII.chandra,
+              0.08,
+              Math.sin(chandraState.angle) * RADII.chandra
+            );
+            const chandraCoherence = 0.5 + 0.5 * Math.max(0.0, chandraField.alignment);
+            spawnInwardDischarge(
+              _tmpLocalOrigin,
+              0xf8fafc,
+              'fluid',
+              chandraState.charge,
+              0.55,
+              'chandra',
+              24.0,
+              chandraCoherence
+            );
+            chandraState.charge = 0.14;
+            chandraState.flashTimer = 1.0;
+          }
+
+          // 6. Update Stationary 27 Nakṣatra Cells with Fast Decay, Low Baseline & Excitation/Relaxation Flashes
+          nakshatraCells.forEach((cell) => {
+            const cField = evaluateMultiNodeField(
+              Math.cos(cell.midAngle) * RADII.nakshatraOuter,
+              Math.sin(cell.midAngle) * RADII.nakshatraOuter,
+              t,
+              deltaPhiRad,
+              intensityFactor
+            );
+            const activeSpike =
+              Math.pow(Math.max(0, cField.intensity - 0.62) / 0.38, 2.5) * Math.max(0, cField.alignment);
+            cell.charge = Math.min(
+              1.0,
+              Math.max(0.015, cell.charge - dt * 0.92 + activeSpike * dt * 0.52)
+            );
+            cell.exciteFlash = Math.max(0, cell.exciteFlash - dt * 3.6);
+            if (cell.relaxPending && cell.exciteFlash < 0.32) {
+              cell.relaxPending = false;
+              cell.relaxFlash = 1.0;
+            }
+            cell.relaxFlash = Math.max(0, cell.relaxFlash - dt * 3.0);
+
+            const activeBurst = Math.pow(cell.charge, 1.55);
+            const isSelected = state.selectedId === 'nakshatra' && state.selectedNakshatraIdx === cell.index;
+            const isHovered = state.hoveredNakshatraIdx === cell.index;
+            cell.mesh.material.opacity = Math.min(
+              0.96,
+              0.012 + activeBurst * 0.80 + (isSelected ? 0.14 : 0) + (isHovered ? 0.10 : 0)
+            );
+            const flashBurst = Math.max(cell.exciteFlash, cell.relaxFlash * 0.72);
+            cell.sectorFlashMat.opacity = Math.min(0.92, flashBurst * 0.85);
+            cell.sectorFlashMesh.scale.setScalar(1.0 + cell.exciteFlash * 0.08 - cell.relaxFlash * 0.03);
+            cell.nodeMarker.scale.setScalar(
+              0.52 + activeBurst * 1.25 + flashBurst * 0.65 + (isSelected || isHovered ? 0.30 : 0)
+            );
+            cell.laserLine.material.opacity = Math.min(
+              0.94,
+              Math.pow(cell.charge, 1.9) * 0.88 + cell.relaxFlash * 0.42
+            );
+          });
+
+          // 7. Update 5 Outer Grahas from Local Field Superposition & Animate Probability Lobes + Electron Clouds
+          grahaEntities.forEach((g) => {
+            g.angle = normalizeAngle(g.angle + dt * g.angularSpeed);
+            g.pivot.rotation.y = -g.angle;
+            const gField = evaluateMultiNodeField(
+              Math.cos(g.angle) * g.radius,
+              Math.sin(g.angle) * g.radius,
+              t,
+              deltaPhiRad,
+              intensityFactor
+            );
+            const grahaCoupling = gField.intensity * (0.5 + 0.5 * Math.max(0.0, gField.alignment));
+            g.charge = Math.min(
+              1.0,
+              Math.max(0.10, g.charge - dt * 0.065 + grahaCoupling * dt * 0.36)
+            );
+            g.exciteFlash = Math.max(0, g.exciteFlash - dt * 3.4);
+            if (g.relaxPending && g.exciteFlash < 0.35) {
+              g.relaxPending = false;
+              g.relaxFlash = 1.0;
+              _tmpLocalOrigin.set(
+                Math.cos(g.angle) * g.radius,
+                0.05,
+                Math.sin(g.angle) * g.radius
+              );
+              spawnInwardDischarge(
+                _tmpLocalOrigin,
+                g.colorHex,
+                g.dischargeStyle,
+                Math.max(0.32, g.charge * 0.68),
+                1.65,
+                'graha',
+                g.harmonicFreq,
+                0.5 + 0.5 * Math.max(0.0, gField.alignment)
+              );
+            }
+            g.relaxFlash = Math.max(0, g.relaxFlash - dt * 2.8);
+
+            // Subtle high-charge color-temperature shift right before dischargeThreshold (within each arc's palette)
+            const gProximity = Math.min(
+              1.0,
+              Math.max(0.0, (g.charge / Math.max(0.4, g.dischargeThreshold) - 0.68) / 0.32)
+            );
+            const gTempShift = Math.min(
+              1.0,
+              Math.pow(gProximity, 1.45) + g.exciteFlash * 0.35 + g.relaxFlash * 0.25
+            );
+
+            if (g.lobeMat) {
+              g.lobeMat.uniforms.uTime.value = t;
+              g.lobeMat.uniforms.uCharge.value = Math.min(
+                1.0,
+                g.charge + gTempShift * 0.35 + g.exciteFlash * 0.4 + g.relaxFlash * 0.3
+              );
+              g.lobeMat.uniforms.uTempShift.value = gTempShift;
+              g.lobeMat.uniforms.uExciteFlash.value = g.exciteFlash;
+              g.lobeMat.uniforms.uRelaxFlash.value = g.relaxFlash;
+              g.lobeMat.uniforms.uCoreColor.value.lerpColors(g.baseLobeCoreObj, g.hotLobeCoreObj, gTempShift);
+              g.lobeMat.uniforms.uFringeColor.value.lerpColors(g.baseLobeFringeObj, g.hotLobeFringeObj, gTempShift);
+            }
+
+            if (g.glowMat) {
+              g.glowMat.uniforms.uTime.value = t;
+              g.glowMat.uniforms.uCharge.value = Math.min(1.0, g.charge + gTempShift * 0.35);
+              g.glowMat.uniforms.uInnerColor.value.lerpColors(g.baseGlowInnerObj, g.hotGlowInnerObj, gTempShift);
+              g.glowMat.uniforms.uOuterColor.value.lerpColors(g.baseGlowOuterObj, g.hotGlowOuterObj, gTempShift);
+            }
+
+            if (g.headSprite) {
+              g.headSprite.material.color.lerpColors(g.baseGlowInnerObj, g.hotGlowInnerObj, gTempShift);
+              const baseHeadScale = g.id === 'budha' ? 1.55 : g.id === 'shukra' ? 1.65 : 1.4;
+              g.headSprite.scale.setScalar(
+                baseHeadScale * (1.0 + gTempShift * 0.25 + g.exciteFlash * 0.32 + g.relaxFlash * 0.22)
+              );
+            }
+
+            if (g.cloudMat) {
+              g.cloudMat.color.lerpColors(g.baseColorObj, g.hotColorObj, gTempShift);
+              g.cloudMat.size = (g.orbitalType === 's' ? 0.32 : 0.28) + 0.08 * gTempShift;
+              g.cloudMat.opacity = Math.min(0.92, 0.64 + 0.24 * g.charge);
+            }
+
+            if (g.cloudData && g.cloudData.geo) {
+              const pArr = g.cloudData.positions;
+              const pSeeds = g.cloudData.seeds;
+              const gMorphWeight = Math.min(1.25, g.exciteFlash);
+              for (let p = 0; p < pSeeds.length; p++) {
+                const ps = pSeeds[p];
+                const drift = Math.sin(t * ps.driftSpeed - ps.u * 8.5 + ps.phase);
+                const multiLobeWave =
+                  Math.cos(ps.u * 28.0 - t * 8.5 + ps.phase) * Math.sin(ps.rOff * 10.0 + ps.yOff * 8.0);
+                const densifyPull = 0.88 + 0.12 * ps.leadingWeight - g.relaxFlash * 0.03;
+                const th =
+                  ps.theta +
+                  ps.angJitter * densifyPull +
+                  multiLobeWave * 0.055 * gMorphWeight * (0.3 + 0.7 * ps.leadingWeight) +
+                  drift * 0.014 * ps.uncertaintySpread;
+                const rCur =
+                  g.radius +
+                  ps.rOff * densifyPull +
+                  multiLobeWave * 0.16 * gMorphWeight * (0.3 + 0.7 * ps.leadingWeight) +
+                  Math.cos(t * ps.driftSpeed * 0.9 + ps.phase) * 0.055 * ps.uncertaintySpread;
+                const yCur =
+                  ps.yOff * densifyPull +
+                  Math.sin(ps.u * 24.0 + t * 7.8 + ps.phase) * 0.12 * gMorphWeight * (0.3 + 0.7 * ps.leadingWeight) +
+                  drift * 0.045 * ps.uncertaintySpread;
+
+                const idx = p * 3;
+                pArr[idx] = Math.cos(th) * rCur;
+                pArr[idx + 1] = yCur;
+                pArr[idx + 2] = Math.sin(th) * rCur;
+              }
+              g.cloudData.geo.attributes.position.needsUpdate = true;
+            }
+
+            if (g.headSprite) {
+              g.headSprite.getWorldPosition(g.liveWorldPos);
+              _labelOffset.set(0, 0.58, 0);
+              grahaLabels[g.id].pos.copy(g.liveWorldPos).add(_labelOffset);
+            }
+
+            if (g.charge >= g.dischargeThreshold) {
+              _tmpLocalOrigin.set(
+                Math.cos(g.angle) * g.radius,
+                0.05,
+                Math.sin(g.angle) * g.radius
+              );
+              const speedMap = {
+                budha: 1.55,
+                mangala: 2.45,
+                brihaspati: 1.45,
+                shukra: 1.95,
+                shani: 0.95,
+              };
+              const gCoherence = 0.5 + 0.5 * Math.max(0.0, gField.alignment);
+              spawnInwardDischarge(
+                _tmpLocalOrigin,
+                g.colorHex,
+                g.dischargeStyle,
+                g.charge,
+                speedMap[g.id] || 1.9,
+                'graha',
+                g.harmonicFreq,
+                gCoherence
+              );
+              g.charge = 0.16;
+            }
+          });
+
+          // 8. Animate Probability-Density Conduits, Phase-Locked Filaments & Quantized Packets
+          dischargePool.forEach((d) => {
+            if (!d.active) return;
+
+            d.slotRoot.visible = isDischargeLayerVisible(d.sourceLayer);
+            d.progress += dt * d.speed;
+
+            if (d.progress >= 1.0) {
+              d.active = false;
+              d.slotRoot.visible = false;
+              d.matA.opacity = 0;
+              d.matB.opacity = 0;
+              d.headMat.uniforms.uOpacity.value = 0;
+              d.halo.material.opacity = 0;
+              triggerPrithwiImpact(d.colorHex, d.strength, d.coherence);
+              return;
+            }
+
+            const headU = d.progress;
+            const spanU = d.style === 'fluid' ? 0.54 : 0.44;
+            const tailU = Math.max(0, d.progress - spanU);
+            const midU = (tailU + headU) * 0.5;
+
+            _dir.copy(d.origin).normalize();
+            _perp.set(-_dir.z, 0, _dir.x);
+
+            const posA = d.lineA.geometry.attributes.position;
+            const posB = d.lineB.geometry.attributes.position;
+
+            for (let s = 0; s <= DISCHARGE_SEGS; s++) {
+              const frac = s / DISCHARGE_SEGS;
+              const u = tailU + (headU - tailU) * frac;
+              const taper = Math.max(0.22, 1.0 - 0.75 * Math.pow(u, 0.85));
+              const lockPhase = u * 18.0 - t * 12.0 + deltaPhiRad * 0.5;
+              const filamentAmp = 0.095 * taper * (0.8 + 0.35 * d.strength);
+
+              _basePtA.lerpVectors(d.origin, _targetZero, u);
+              _basePtB.copy(_basePtA);
+
+              _basePtA.addScaledVector(_perp, Math.cos(lockPhase) * filamentAmp);
+              _basePtA.addScaledVector(_up, Math.sin(lockPhase) * filamentAmp * 0.65);
+
+              _basePtB.addScaledVector(_perp, -Math.cos(lockPhase) * filamentAmp);
+              _basePtB.addScaledVector(_up, -Math.sin(lockPhase) * filamentAmp * 0.65);
+
+              posA.setXYZ(s, _basePtA.x, _basePtA.y, _basePtA.z);
+              posB.setXYZ(s, _basePtB.x, _basePtB.y, _basePtB.z);
+            }
+            posA.needsUpdate = true;
+            posB.needsUpdate = true;
+
+            _conduitMid.lerpVectors(d.origin, _targetZero, midU);
+            d.conduitMesh.position.copy(_conduitMid);
+            d.conduitMesh.lookAt(_targetZero);
+
+            const segLen = Math.max(0.25, d.origin.distanceTo(_targetZero) * (headU - tailU));
+            const radialScale = (0.85 + 0.45 * d.strength) * Math.max(0.35, 1.0 - 0.5 * midU);
+            d.conduitMesh.scale.set(radialScale, radialScale, segLen);
+            d.conduitMat.uniforms.uTime.value = t;
+            d.conduitMat.uniforms.uPhaseLock.value = deltaPhiRad;
+
+            const packetEnvelopeFade = Math.sin(Math.min(1.0, Math.max(0.0, d.progress)) * Math.PI);
+            for (let p = 0; p < d.packets.length; p++) {
+              const pk = d.packets[p];
+              const qFrac = (pk.offset + t * 0.85) % 1.0;
+              const u = tailU + (headU - tailU) * qFrac;
+              const pScale = Math.max(0.32, 1.0 - 0.68 * Math.pow(u, 0.82)) * (0.85 + 0.3 * d.strength);
+              _basePtA.lerpVectors(d.origin, _targetZero, u);
+              pk.mesh.position.copy(_basePtA);
+              pk.mesh.scale.setScalar(pScale);
+              pk.mat.uniforms.uTime.value = t;
+              pk.mat.uniforms.uOpacity.value = (0.35 + 0.55 * packetEnvelopeFade) * (0.65 + 0.35 * (1.0 - u * 0.5));
+            }
+
+            _basePtA.lerpVectors(d.origin, _targetZero, headU);
+            d.head.position.copy(_basePtA);
+            const headScale = Math.max(0.32, 1.0 - 0.65 * Math.pow(headU, 0.82)) * (0.9 + 0.3 * d.strength);
+            d.head.scale.setScalar(headScale);
+            d.headMat.uniforms.uTime.value = t;
+            d.headMat.uniforms.uOpacity.value = 0.45 + 0.42 * packetEnvelopeFade;
+          });
+        }
+
+        // Smooth Camera Preset Transition
+        if (camTween.active) {
+          camera.position.lerp(camTween.pos, 0.085);
+          if (controls) controls.target.lerp(camTween.target, 0.085);
+          if (camera.position.distanceTo(camTween.pos) < 0.08) {
+            camera.position.copy(camTween.pos);
+            if (controls) controls.target.copy(camTween.target);
+            camTween.active = false;
+          }
+        }
+
+        if (controls) controls.update();
+
+        // Throttle DOM HUD and spatial label projection updates to ~12 Hz
+        hudDomTimer += rawDt;
+        if (hudDomTimer >= HUD_DOM_UPDATE_INTERVAL_SEC) {
+          hudDomTimer %= HUD_DOM_UPDATE_INTERVAL_SEC;
+          updateSpatialLabels();
+          updateNakshatraResonanceReadout();
+          updateInspectorReadout();
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      updatePhaseModeLabel();
+      syncInspectorPills();
+      updateSpatialLabels();
+      updateNakshatraResonanceReadout();
+      updateInspectorReadout();
+      window.requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
